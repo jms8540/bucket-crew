@@ -233,7 +233,6 @@ button { font: inherit; cursor: pointer; border: 0; background: none; color: inh
 .icon-btn--del:hover { background: #fae9eb; color: #b0334a; }
 .status { cursor: pointer; transition: filter .12s; }
 .status:hover { filter: brightness(.95); }
-.empty { grid-column: 1 / -1; text-align: center; padding: 48px 0; color: var(--muted); font-size: 14px; }
 .checklist__item { cursor: pointer; }
 .checklist__item:hover .checklist__label { color: var(--blue); }
 .post__cheer, .post__comment { cursor: pointer; }
@@ -384,3 +383,186 @@ img, svg, video { max-width: 100%; }
 .fab:hover { filter: brightness(1.08); }
 .fab:active { transform: scale(.94); }
 @media (max-width: 720px) { .fab { right: 16px; bottom: 18px; } }
+
+/* =====================================================
+ * 디자인 개선 (docs/기획서.md P0)
+ * 포커스 · 진행 시각화 · 상태별 카드 위계 · 완료 축하 · 빈 상태 · 터치 타겟
+ * ===================================================== */
+
+/* 키보드 포커스: 항상 보이게 (파란 배경 위에서는 라임) */
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.hero :focus-visible, .progress-card :focus-visible { outline-color: var(--lime); }
+.topic-card :focus-visible { outline-color: #192343; }
+.icon-btn:focus-visible { opacity: 1; }
+
+/* 진행 바: 색이 아니라 모양으로도 구분 (미완료 = 외곽선, 완료 = 채움) */
+.progress-bar__seg { background: transparent; box-shadow: inset 0 0 0 1.5px #9fb0f5; }
+.progress-bar__seg--done { background: var(--lime); box-shadow: none; }
+
+/* 카테고리별 달성률 */
+.cat-rows { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.2); }
+.cat-rows:empty { display: none; }
+.cat-row { display: grid; grid-template-columns: 34px 1fr 30px; align-items: center; gap: 10px; font-size: 12px; line-height: 18px; color: #dde5ff; }
+.cat-row__bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; }
+.cat-row__fill { display: block; height: 100%; border-radius: 3px; background: var(--lime); transition: width .4s; }
+.cat-row__n { font-family: var(--font-en); font-weight: 700; text-align: right; color: #fff; }
+
+/* 목표 카드: 상태로 위계를 만든다 */
+.goal-card { transition: border-color .15s, background .15s; }
+.goal-card--doing { border-color: var(--blue); }
+.goal-card--doing .goal-card__title { font-size: 21px; line-height: 30px; }
+.goal-card--done { background: var(--lime-soft); border-color: #cde68a; }
+.goal-card--done .goal-card__title { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: rgba(25,35,67,.65); }
+.goal-card--done .divider { background: #cde68a; }
+
+/* 완료 축하: 카드가 도장처럼 찍히고 컨페티가 터진다 */
+.goal-card--just-done { animation: stamp .6s ease-out; }
+@keyframes stamp { 0% { box-shadow: 0 0 0 0 rgba(35,70,217,.55); } 100% { box-shadow: 0 0 0 16px rgba(35,70,217,0); } }
+.confetti { position: fixed; inset: 0; z-index: 150; pointer-events: none; overflow: hidden; }
+.confetti i { position: absolute; left: var(--x); top: var(--y); width: 8px; height: 12px; border-radius: 2px; background: var(--c); opacity: 0; animation: confetti 1.2s cubic-bezier(.2,.6,.3,1) forwards; }
+@keyframes confetti {
+  0%   { transform: translate(0, 0) rotate(0); opacity: 1; }
+  40%  { transform: translate(calc(var(--dx) * .7), var(--up)) rotate(calc(var(--rot) * .5)); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--fall)) rotate(var(--rot)); opacity: 0; }
+}
+
+/* 빈 상태: 제목 + 한 줄 + 버튼 하나 */
+.empty { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 52px 20px; font-size: 14px; text-align: center; background: var(--white); border: 1.5px dashed var(--line); border-radius: 13px; color: var(--text); }
+.empty__title { font-weight: 700; font-size: 19px; line-height: 28px; letter-spacing: -.5px; color: var(--navy); }
+.empty__desc { font-size: 14px; line-height: 22px; }
+.empty .btn-primary { margin-top: 12px; }
+
+/* 데스크톱: 큰 타이포 */
+@media (min-width: 1025px) {
+  .hero__title { font-size: 56px; line-height: 68px; letter-spacing: -2.6px; }
+  .progress-card__done { font-size: 84px; line-height: 84px; letter-spacing: -4px; }
+}
+
+/* 작은 클릭 영역 보완 (WCAG 2.2 최소 24px) */
+.icon-btn, .comment .x, .tagbar button { min-height: 28px; min-width: 28px; padding: 4px 8px; }
+
+/* 내비게이션 링크: 현재 페이지가 아니어도 같은 클릭 영역 (데스크톱) */
+@media (min-width: 721px) {
+  .menu, .menu--community { gap: 4px; }
+  .menu__item { padding: 8px 14px; border-radius: 8px; }
+}
+
+/* 터치 / 모바일: 클릭 영역 44px 이상 */
+@media (pointer: coarse), (max-width: 720px) {
+  .chip, .btn-primary, .btn-lime, .btn-small, .btn-share, .btn-ghost, .btn-solid, .btn-back, .brand,
+  .menu__item, .auth-link, .status, .icon-btn, .comment .x, .tagbar button, .sort,
+  .comment-form button, .comment-form input, .post__cheer, .post__comment, .trend,
+  .topic-card__tag, .dropdown__menu button, .checklist__item, .pick label, .btn-danger { min-height: 44px; }
+  .icon-btn, .comment .x, .post__cheer, .post__comment { min-width: 44px; }
+  .menu__item, .auth-link, .btn-share, .btn-ghost, .btn-solid, .icon-btn, .comment .x,
+  .post__cheer, .post__comment, .topic-card__tag { display: inline-flex; align-items: center; justify-content: center; }
+  .status { padding: 0 12px; }
+}
+
+/* 움직임 줄이기 설정: 애니메이션 · 전환 제거, 컨페티 숨김 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .confetti { display: none; }
+}
+
+/* =====================================================
+ * 테마: Midnight Lime (다크 모드, theme-factory 커스텀 테마)
+ * 처음에는 시스템 설정(prefers-color-scheme)을 따르고, 상단 토글로 직접 바꿀 수 있다 (선택은 localStorage 'bn_theme').
+ * 모든 글자 조합 대비 4.5:1 이상 (계산으로 확인)
+ *   배경 #0f1530 · 표면 #182041 · 본문 #eef1fb · 보조 #b4bdd6 · 강조 글자 #9db2ff · 라임 #d8fa79
+ * ===================================================== */
+:root { color-scheme: light; --blue-ink: var(--blue); }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* 다크 규칙: <html data-theme="dark"> 일 때만 적용 (설정 값은 head의 인라인 스크립트와 app.js가 관리) */
+:root[data-theme="dark"] {
+    --bg: #0f1530; --white: #182041; --navy: #eef1fb;
+    --text: #b4bdd6; --text-menu: #b4bdd6; --muted: #9aa5c3; --line: #2b3560;
+    --blue-soft: #243371; --blue-soft-2: #1f2b5e; --blue-ink: #9db2ff;
+  }
+/* 파란 글자는 어두운 표면에서 밝은 파랑으로 */
+:root[data-theme="dark"] .menu__item--current,
+:root[data-theme="dark"] .section__index,
+:root[data-theme="dark"] .trend__rank,
+:root[data-theme="dark"] .post__cheer.on,
+:root[data-theme="dark"] .tagbar,
+:root[data-theme="dark"] .auth-link,
+:root[data-theme="dark"] .notice a,
+:root[data-theme="dark"] .dropdown__menu button.on,
+:root[data-theme="dark"] .btn-share,
+:root[data-theme="dark"] .trend:hover .trend__tag,
+:root[data-theme="dark"] .checklist__item:hover .checklist__label { color: var(--blue-ink); }
+:root[data-theme="dark"] :focus-visible { outline-color: var(--blue-ink); }
+:root[data-theme="dark"] .field input:focus,
+:root[data-theme="dark"] .field select:focus,
+:root[data-theme="dark"] .field textarea:focus,
+:root[data-theme="dark"] .comment-form input:focus { outline-color: var(--blue-ink); }
+:root[data-theme="dark"] .hero :focus-visible,
+:root[data-theme="dark"] .progress-card :focus-visible { outline-color: var(--lime); }
+/* 라임 면 위의 글자는 항상 어두운 네이비 */
+:root[data-theme="dark"] .btn-lime,
+:root[data-theme="dark"] .topic-card { color: #192343; }
+:root[data-theme="dark"] .topic-card__tag { background: var(--lime-soft); color: #192343; }
+:root[data-theme="dark"] .notice { background: #26361f; }
+:root[data-theme="dark"] .goal-card--done { background: #26361f; border-color: #3d5428; }
+:root[data-theme="dark"] .goal-card--done .divider { background: #3d5428; }
+:root[data-theme="dark"] .goal-card--done .goal-card__title { text-decoration-color: rgba(238,241,251,.6); }
+/* 흰색으로 박혀 있던 면 */
+:root[data-theme="dark"] .modal__box,
+:root[data-theme="dark"] .auth__card,
+:root[data-theme="dark"] .dropdown__menu { background: var(--white); }
+:root[data-theme="dark"] .field input,
+:root[data-theme="dark"] .field select,
+:root[data-theme="dark"] .field textarea,
+:root[data-theme="dark"] .comment-form input { background: #10183a; color: var(--navy); }
+:root[data-theme="dark"] .checklist,
+:root[data-theme="dark"] .pick { background: #10183a; }
+:root[data-theme="dark"] .checkbox { background: #10183a; border-color: #5a678f; }
+:root[data-theme="dark"] .toast { background: #2b3560; color: #fff; }
+:root[data-theme="dark"] .chip--active { background: #eef1fb; border-color: #eef1fb; color: #0f1530; }
+:root[data-theme="dark"] .chip:hover:not(.chip--active),
+:root[data-theme="dark"] .dropdown__menu button:hover,
+:root[data-theme="dark"] .icon-btn:hover,
+:root[data-theme="dark"] .btn-ghost:hover,
+:root[data-theme="dark"] .btn-back:hover { background: #243371; }
+:root[data-theme="dark"] .btn-share:hover { background: #2b3d86; }
+:root[data-theme="dark"] .modal { background: rgba(5, 8, 20, .65); }
+/* 오류 · 삭제 */
+:root[data-theme="dark"] .auth__err,
+:root[data-theme="dark"] .comment .x:hover { color: #ff8a9d; }
+:root[data-theme="dark"] .icon-btn--del:hover { background: #4a2330; color: #ff8a9d; }
+
+/* 테마 토글 버튼 */
+.theme-btn { width: 40px; height: 40px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; border: 1px solid var(--line); background: var(--white); color: var(--navy); transition: background .15s; }
+.theme-btn:hover { background: var(--blue-soft); }
+.theme-btn svg { width: 20px; height: 20px; }
+.theme-btn .i-sun { display: none; }
+:root[data-theme="dark"] .theme-btn .i-sun { display: block; }
+:root[data-theme="dark"] .theme-btn .i-moon { display: none; }
+@media (pointer: coarse), (max-width: 720px) { .theme-btn { width: 44px; height: 44px; } }
+
+/* =====================================================
+ * 관리자 페이지 (admin.html)
+ * 관리자로 확인되기 전에는 화면 전체를 숨긴다 (app.js의 initAdmin이 admin-ok를 붙임)
+ * ===================================================== */
+body[data-page="admin"]:not(.admin-ok) .page { display: none; }
+.stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+.stat { background: var(--white); border: 1px solid var(--line); border-radius: 13px; padding: 16px 18px; }
+.stat__n { font-family: var(--font-en); font-weight: 800; font-size: 34px; line-height: 40px; letter-spacing: -1.2px; }
+.stat__label { font-size: 13px; line-height: 20px; color: var(--text); }
+.admin-block { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.admin-block__title { font-weight: 700; font-size: 19px; line-height: 28px; letter-spacing: -.55px; }
+.table-wrap { overflow-x: auto; background: var(--white); border: 1px solid var(--line); border-radius: 13px; }
+.table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.table th, .table td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
+.table th { font-weight: 700; font-size: 12px; color: var(--text); }
+.table tbody tr:last-child td { border-bottom: 0; }
+/* 좁은 화면에서 표가 가로로 스크롤돼도 삭제 버튼 열은 오른쪽에 고정 */
+.table th:last-child, .table td:last-child { position: sticky; right: 0; background: var(--white); box-shadow: -10px 0 8px -8px rgba(25,35,67,.12); }
+.table__empty { text-align: center !important; color: var(--muted); padding: 28px 16px !important; }
+.btn-danger { padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 13px; color: #b0334a; transition: background .15s; }
+.btn-danger:hover { background: #fae9eb; }
+:root[data-theme="dark"] .btn-danger { color: #ff8a9d; }
+:root[data-theme="dark"] .btn-danger:hover { background: #4a2330; }
+@media (max-width: 1024px) { .stat-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 720px) { .stat-grid { grid-template-columns: repeat(2, 1fr); } .stat__n { font-size: 30px; } }

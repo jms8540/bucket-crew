@@ -4,9 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>버킷크루 · 내 리스트</title>
+  <meta name="description" content="하고 싶은 일을 기록하고, 나만의 속도로 하나씩 이뤄보는 버킷리스트 웹">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="버킷크루 · 언젠가 하고 싶은 일, 오늘의 리스트로.">
+  <meta property="og:description" content="하고 싶은 일을 기록하고, 나만의 속도로 하나씩 이뤄보세요.">
+  <meta property="og:image" content="og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="home">
@@ -54,11 +61,12 @@
           <span class="progress-card__done" id="pDone">02</span>
           <span class="progress-card__total" id="pTotal">/ 06</span>
         </div>
-        <div class="progress-bar" id="pBar"></div>
+        <div class="progress-bar" id="pBar" role="img" aria-label="달성 현황"></div>
         <div class="progress-card__foot">
           <span class="progress-card__desc" id="pDesc"></span>
           <span class="progress-card__pct" id="pPct"></span>
         </div>
+        <div class="cat-rows" id="pCats" aria-label="카테고리별 달성"></div>
       </aside>
     </div>
   </section>

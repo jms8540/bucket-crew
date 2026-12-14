@@ -70,7 +70,19 @@
 
   /* ---------- 계정 (브라우저 localStorage 기반 데모) ---------- */
   const users = () => load('bn_users', {});
-  const me = () => { const u = load('bn_session', null); return u && users()[u] ? { id: u, nick: users()[u].nick } : null; };
+  // 관리자: 가입 목록(bn_users)에 없는 내장 계정. 세션 값 '@admin'은 가입 규칙([a-z0-9_])으로는 만들 수 없는 이름이라
+  // 일반 가입자와 겹치지 않는다. 비밀번호는 평문이 아니라 해시만 소스에 둔다.
+  // ※ 정적 사이트라 이 검사는 화면을 숨기는 수준이며, 소스·콘솔을 보는 사람까지 막는 보안 경계는 아니다.
+  const ADMIN = {
+    id: 'admin', session: '@admin', salt: 'bn-admin',
+    sha: '4a86242be97f5e648b8890ee5a83b3c824059354fec28f545afbd190fbe22e6d', weak: 'w2169463279',
+  };
+  const isAdmin = () => load('bn_session', null) === ADMIN.session;
+  const me = () => {
+    const u = load('bn_session', null);
+    if (u === ADMIN.session) return { id: u, nick: '관리자', admin: true };
+    return u && users()[u] ? { id: u, nick: users()[u].nick } : null;
+  };
   async function hash(pw, salt) {
     const str = salt + ':' + pw;
     if (window.crypto && crypto.subtle) {
@@ -91,6 +103,8 @@
     box.innerHTML = u
       ? `<span class="auth-box"><span><b>${esc(u.nick)}</b>님</span><button class="auth-link" id="logoutBtn">로그아웃</button></span>`
       : `<a class="auth-link" href="login.html?next=${encodeURIComponent(here())}">로그인 / 회원가입</a>`;
+    const menu = $('.menu');
+    if (isAdmin() && menu && !menu.querySelector('[href="admin.html"]')) menu.insertAdjacentHTML('beforeend', '<a class="menu__item" href="admin.html">관리자</a>');
     const lo = $('#logoutBtn');
     if (lo) lo.addEventListener('click', () => { localStorage.removeItem('bn_session'); toast('로그아웃했어요'); setTimeout(() => location.reload(), 500); });
   }
@@ -106,6 +120,7 @@
       const su = mode === 'signup';
       $('#a-nick-wrap').hidden = !su; $('#a-pw2-wrap').hidden = !su;
       $('#authTitle').textContent = su ? '회원가입' : '로그인'; $('#authSubmit').textContent = su ? '가입하기' : '로그인';
+      $('#a-pw').setAttribute('autocomplete', su ? 'new-password' : 'current-password');
     }));
     $('#authForm').addEventListener('submit', async (e) => {
       e.preventDefault(); err('');
@@ -113,6 +128,7 @@
       const all = users();
       if (mode === 'signup') {
         const nick = $('#a-nick').value.trim() || id;
+        if (id === ADMIN.id) return err('사용할 수 없는 아이디예요.');
         if (!/^[a-z0-9_]{3,20}$/.test(id)) return err('아이디는 영문 소문자/숫자/_ 3~20자예요.');
         if (all[id]) return err('이미 사용 중인 아이디예요.');
         if (pw.length < 4) return err('비밀번호는 4자 이상이어야 해요.');
@@ -120,6 +136,12 @@
         const salt = uid();
         all[id] = { nick, salt, hash: await hash(pw, salt) };
         save('bn_users', all);
+      } else if (id === ADMIN.id) {
+        const expect = window.crypto && crypto.subtle ? ADMIN.sha : ADMIN.weak;
+        if ((await hash(pw, ADMIN.salt)) !== expect) return err('아이디 또는 비밀번호가 맞지 않아요.');
+        save('bn_session', ADMIN.session);
+        location.href = 'admin.html';
+        return;
       } else {
         const u = all[id];
         if (!u || u.hash !== (await hash(pw, u.salt))) return err('아이디 또는 비밀번호가 맞지 않아요.');
@@ -142,9 +164,17 @@
   ];
   // 로그인 안 했으면 기본(더미) 목록을 읽기 전용으로, 로그인하면 내 목록(처음엔 더미로 시작)
   const goalKey = () => 'bn_goals_' + me().id;
+  // 저장소에서 읽은 값은 믿지 않고 형식만 보정한다 (허용된 값만). 글자 수 제한은 쓰는 쪽에서 건다.
+  const normGoal = (g) => ({
+    ...g, id: String(g.id ?? uid()), title: String(g.title ?? ''), desc: String(g.desc ?? ''),
+    cat: Object.hasOwn(CATS, g.cat) ? g.cat : 'travel', status: Object.hasOwn(STATUS, g.status) ? g.status : 'todo',
+    date: /^\d{4}-\d{2}$/.test(g.date || '') ? g.date : '',
+  });
   const getGoals = () => {
     if (!me()) return SEED_GOALS.map((g) => ({ ...g }));
-    return load(goalKey(), null) || (save(goalKey(), SEED_GOALS), SEED_GOALS.map((g) => ({ ...g })));
+    const raw = load(goalKey(), null);
+    const list = Array.isArray(raw) ? raw : (save(goalKey(), SEED_GOALS), SEED_GOALS);
+    return list.filter((g) => g && typeof g === 'object').map(normGoal);
   };
 
   const fmtDate = (d) => (d ? d.replace('-', '. ') : '날짜 미정');
@@ -167,6 +197,35 @@
         `<span class="progress-bar__seg ${i < done ? 'progress-bar__seg--done' : ''}"></span>`).join('');
       $('#pDesc').textContent = total ? `${total}개 목표 중 ${done}개 달성` : '첫 목표를 추가해 보세요';
       $('#pPct').textContent = (total ? Math.round((done / total) * 100) : 0) + '%';
+      $('#pBar').setAttribute('aria-label', `전체 ${total}개 중 ${done}개 달성`);
+      // 카테고리별 달성률 (목표가 있는 카테고리만)
+      const tally = {};
+      goals.forEach((g) => { const t = (tally[g.cat] ||= [0, 0]); t[1]++; if (g.status === 'done') t[0]++; });
+      $('#pCats').innerHTML = Object.entries(CATS).filter(([k]) => tally[k]).map(([k, name]) => {
+        const [ok, all] = tally[k];
+        return `<div class="cat-row"><span class="cat-row__name">${name}</span><span class="cat-row__bar"><span class="cat-row__fill" style="width:${Math.round((ok / all) * 100)}%"></span></span><span class="cat-row__n">${ok}/${all}</span></div>`;
+      }).join('');
+    }
+
+    // 완료 축하: 카드가 찍히고 컨페티가 터져요 (움직임 줄이기 설정이면 컨페티 생략)
+    function celebrate(id) {
+      const card = [...document.querySelectorAll('.goal-card')].find((c) => c.dataset.id === id);
+      if (card) card.classList.add('goal-card--just-done');
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const r = (card || $('#pDone')).getBoundingClientRect();
+      const layer = document.createElement('div');
+      layer.className = 'confetti'; layer.setAttribute('aria-hidden', 'true');
+      const colors = ['#d8fa79', '#2346d9', '#192343', '#9fb0f5'];
+      for (let i = 0; i < 28; i++) {
+        const p = document.createElement('i');
+        const dx = (Math.random() - 0.5) * 360;
+        p.style.cssText = `--x:${r.left + r.width / 2}px;--y:${r.top + r.height / 2}px;--c:${colors[i % colors.length]};` +
+          `--dx:${dx}px;--up:${-80 - Math.random() * 140}px;--fall:${60 + Math.random() * 160}px;--rot:${(Math.random() - 0.5) * 900}deg;` +
+          `animation-delay:${Math.random() * 80}ms`;
+        layer.appendChild(p);
+      }
+      document.body.appendChild(layer);
+      setTimeout(() => layer.remove(), 1500);
     }
 
     function renderFilters() {
@@ -182,13 +241,15 @@
       if (sort === 'date') list.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
       if (sort === 'status') list.sort((a, b) => order[a.status] - order[b.status]);
       $('#goalGrid').innerHTML = list.length ? list.map((g) => `
-        <article class="goal-card" data-id="${g.id}">
+        <article class="goal-card goal-card--${g.status}" data-id="${esc(g.id)}">
           <div class="goal-card__top"><span class="badge badge--${g.cat}">${CATS[g.cat]}</span>
             <span class="goal-card__tools">${loggedIn ? '<button class="icon-btn" data-act="edit">수정</button><button class="icon-btn icon-btn--del" data-act="del">삭제</button>' : ''}<span class="goal-card__no">${pad(g.no)}</span></span></div>
           <div class="goal-card__text"><h3 class="goal-card__title">${esc(g.title)}</h3><p class="goal-card__desc">${esc(g.desc || '')}</p></div>
           <div class="divider"></div>
           <div class="goal-card__bottom"><button class="status status--${g.status}" data-act="cycle" title="클릭해서 상태 변경"><span class="status__icon">${STATUS[g.status].icon}</span><span class="status__name">${STATUS[g.status].name}</span></button><span class="goal-card__date">${fmtDate(g.date)}</span></div>
-        </article>`).join('') : '<p class="empty">표시할 목표가 없어요. 위의 “새 목표 추가”로 시작해 보세요.</p>';
+        </article>`).join('') : (goals.length
+        ? '<div class="empty"><h3 class="empty__title">이 상태의 목표가 없어요</h3><p class="empty__desc">다른 필터를 보거나 새 목표를 추가해 보세요.</p><button class="btn-primary" data-empty-reset>전체 보기</button></div>'
+        : '<div class="empty"><h3 class="empty__title">아직 목표가 없어요</h3><p class="empty__desc">하고 싶은 일을 하나만 적어도 시작이에요.</p><button class="btn-primary" data-empty-add>첫 목표 추가</button></div>');
     }
     const renderAll = () => { renderProgress(); renderFilters(); renderGrid(); };
 
@@ -202,13 +263,13 @@
           <label class="field">카테고리<select id="f-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${g.cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
           <label class="field">상태<select id="f-status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${g.status === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
         </div>
-        <label class="field">목표 시기<input id="f-date" type="month" value="${g.date || ''}"></label>
+        <label class="field">목표 시기<input id="f-date" type="month" value="${esc(g.date || '')}"></label>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="f-ok">${edit ? '저장' : '추가'}</button></div>`,
       (m, close) => {
         const submit = () => {
           const title = $('#f-title', m).value.trim();
           if (!title) { toast('목표를 입력해 주세요'); $('#f-title', m).focus(); return; }
-          const data = { title, desc: $('#f-desc', m).value.trim(), cat: $('#f-cat', m).value, status: $('#f-status', m).value, date: $('#f-date', m).value };
+          const data = { title: title.slice(0, 40), desc: $('#f-desc', m).value.trim().slice(0, 80), cat: $('#f-cat', m).value, status: $('#f-status', m).value, date: $('#f-date', m).value };
           if (edit) goals = goals.map((x) => (x.id === g.id ? { ...x, ...data } : x));
           else goals.push({ id: uid(), ...data });
           persist(); renderAll(); close(); toast(edit ? '목표를 수정했어요' : '새 목표를 추가했어요');
@@ -224,6 +285,8 @@
       filter = b.dataset.f; renderFilters(); renderGrid();
     });
     $('#goalGrid').addEventListener('click', (e) => {
+      if (e.target.closest('[data-empty-add]')) { $('#addGoalBtn').click(); return; }
+      if (e.target.closest('[data-empty-reset]')) { filter = 'all'; renderFilters(); renderGrid(); return; }
       const btn = e.target.closest('[data-act]'); if (!btn) return;
       if (needLogin('로그인 후 수정할 수 있어요')) return;
       const id = btn.closest('.goal-card').dataset.id;
@@ -231,6 +294,7 @@
       if (btn.dataset.act === 'cycle') {
         const next = { todo: 'doing', doing: 'done', done: 'todo' }[g.status];
         g.status = next; persist(); renderAll(); toast(`“${g.title}” → ${STATUS[next].name}`);
+        if (next === 'done') celebrate(id);
       } else if (btn.dataset.act === 'edit') goalForm(g);
       else if (btn.dataset.act === 'del' && confirm(`“${g.title}” 목표를 삭제할까요?`)) {
         goals = goals.filter((x) => x.id !== id); persist(); renderAll(); toast('삭제했어요');
@@ -270,8 +334,84 @@
     return `${Math.floor(m / 1440)}일 전`;
   };
 
+  const normPost = (p) => ({
+    ...p, id: String(p.id ?? uid()), author: String(p.author ?? ''), title: String(p.title ?? ''), intro: String(p.intro ?? ''),
+    cat: Object.hasOwn(CATS, p.cat) ? p.cat : 'travel', tag: Object.hasOwn(TAG_BASE, p.tag) ? p.tag : '',
+    ts: Number(p.ts) || Date.now(), cheers: Number(p.cheers) || 0, cheeredBy: Array.isArray(p.cheeredBy) ? p.cheeredBy.map(String) : [],
+    items: (Array.isArray(p.items) ? p.items : []).map((i) => ({ t: String(i?.t ?? ''), d: i?.d ? 1 : 0 })),
+    comments: (Array.isArray(p.comments) ? p.comments : []).map((c) => ({ ...c, a: String(c?.a ?? ''), t: String(c?.t ?? '') })),
+  });
+
+  const readPosts = () => {
+    const raw = load('bn_posts2', null);
+    return (Array.isArray(raw) ? raw : (save('bn_posts2', SEED_POSTS), SEED_POSTS)).filter((p) => p && typeof p === 'object').map(normPost);
+  };
+
+  /* =====================================================
+   * 관리자 (admin / 비밀번호는 위 ADMIN 해시)
+   * 관리자가 아니면 아무것도 그리기 전에 홈으로 돌려보낸다.
+   * ===================================================== */
+  function initAdmin() {
+    if (!isAdmin()) { location.replace('index.html'); return; }
+    document.body.classList.add('admin-ok');
+    const goalsOf = (id) => { const g = load('bn_goals_' + id, []); return Array.isArray(g) ? g.length : 0; };
+
+    function render() {
+      const all = users(), posts = readPosts();
+      const ids = Object.keys(all);
+      const comments = posts.reduce((n, p) => n + p.comments.length, 0);
+      const cheers = posts.reduce((n, p) => n + p.cheers + p.cheeredBy.length, 0);
+      const goals = ids.reduce((n, id) => n + goalsOf(id), 0);
+      const stats = [['회원', ids.length], ['등록된 목표', goals], ['공유된 글', posts.length], ['댓글', comments], ['응원', cheers]];
+      $('#adminStats').innerHTML = stats.map(([l, n]) => `<div class="stat"><div class="stat__n">${n}</div><div class="stat__label">${l}</div></div>`).join('');
+
+      $('#adminUsers').innerHTML = ids.length ? ids.map((id) => `
+        <tr><td>${esc(id)}</td><td>${esc(all[id].nick)}</td><td>${goalsOf(id)}</td><td>${posts.filter((p) => p.owner === id).length}</td>
+        <td><button class="btn-danger" data-del-user="${esc(id)}">삭제</button></td></tr>`).join('')
+        : '<tr><td colspan="5" class="table__empty">가입한 회원이 없어요.</td></tr>';
+
+      $('#adminPosts').innerHTML = posts.length ? posts.map((p) => `
+        <tr><td>${esc(p.title)}</td><td>${esc(p.author)}</td><td>${esc(CATS[p.cat])}</td><td>${p.cheers + p.cheeredBy.length}</td><td>${p.comments.length}</td>
+        <td><button class="btn-danger" data-del-post="${esc(p.id)}">삭제</button></td></tr>`).join('')
+        : '<tr><td colspan="6" class="table__empty">공유된 글이 없어요.</td></tr>';
+
+      const rows = posts.flatMap((p) => p.comments.map((c, i) => ({ p, c, i })));
+      $('#adminComments').innerHTML = rows.length ? rows.map(({ p, c, i }) => `
+        <tr><td>${esc(c.t)}</td><td>${esc(c.a)}</td><td>${esc(p.title)}</td>
+        <td><button class="btn-danger" data-del-comment="${esc(p.id)}" data-i="${i}">삭제</button></td></tr>`).join('')
+        : '<tr><td colspan="4" class="table__empty">댓글이 없어요.</td></tr>';
+    }
+
+    // 모든 삭제는 실행 직전에 관리자인지 다시 확인한다
+    const guarded = (fn) => () => { if (!isAdmin()) { location.replace('index.html'); return; } fn(); render(); };
+    const savePosts = (posts) => save('bn_posts2', posts);
+
+    document.body.addEventListener('click', (e) => {
+      const u = e.target.closest('[data-del-user]'), p = e.target.closest('[data-del-post]'), c = e.target.closest('[data-del-comment]');
+      if (u) {
+        const id = u.dataset.delUser, all = users(); if (!Object.hasOwn(all, id)) return;
+        confirmBox(`회원 “${esc(all[id].nick)}”(${esc(id)})의 계정, 목표, 공유한 글, 댓글을 모두 삭제할까요?`, guarded(() => {
+          delete all[id]; save('bn_users', all); localStorage.removeItem('bn_goals_' + id);
+          const posts = readPosts().filter((x) => x.owner !== id);
+          posts.forEach((x) => { x.comments = x.comments.filter((cm) => cm.u !== id); x.cheeredBy = x.cheeredBy.filter((v) => v !== id); });
+          savePosts(posts); toast('회원을 삭제했어요');
+        }), '삭제');
+      } else if (p) {
+        const id = p.dataset.delPost;
+        confirmBox('이 글을 삭제할까요? 달린 댓글도 함께 사라져요.', guarded(() => { savePosts(readPosts().filter((x) => x.id !== id)); toast('글을 삭제했어요'); }), '삭제');
+      } else if (c) {
+        const id = c.dataset.delComment, i = Number(c.dataset.i);
+        confirmBox('이 댓글을 삭제할까요?', guarded(() => {
+          const posts = readPosts(), post = posts.find((x) => x.id === id);
+          if (post && post.comments[i]) { post.comments.splice(i, 1); savePosts(posts); toast('댓글을 삭제했어요'); }
+        }), '삭제');
+      }
+    });
+    render();
+  }
+
   function initCommunity() {
-    let posts = load('bn_posts2', null) || (save('bn_posts2', SEED_POSTS), SEED_POSTS.map((p) => ({ ...p })));
+    let posts = readPosts();
     const user = me();
     const isMine = (p) => !!user && p.owner === user.id;
     let cat = 'all', sort = 'new', tag = null;
@@ -288,7 +428,7 @@
       posts.filter((p) => p.owner).forEach((p) => { if (p.tag) cnt[p.tag] = (cnt[p.tag] || 0) + 1; });
       const rows = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 3);
       $('#trends').innerHTML = rows.map(([t, n], i) =>
-        `<div class="trend" data-tag="${t}"><div class="trend__left"><span class="trend__rank">${pad(i + 1)}</span><span class="trend__tag">${t}</span></div><span class="trend__count">${n}개</span></div>`).join('');
+        `<div class="trend" data-tag="${esc(t)}"><div class="trend__left"><span class="trend__rank">${pad(i + 1)}</span><span class="trend__tag">${esc(t)}</span></div><span class="trend__count">${n}개</span></div>`).join('');
       $('#trends').style.cssText = 'display:flex;flex-direction:column;gap:12px';
     }
     function renderTagbar() {
@@ -299,7 +439,7 @@
       let list = posts.filter((p) => (cat === 'all' || p.cat === cat) && (!tag || p.tag === tag));
       list.sort(sort === 'cheer' ? (a, b) => b.cheers - a.cheers : (a, b) => b.ts - a.ts);
       $('#feed').innerHTML = list.length ? list.map((p) => `
-        <article class="post" data-id="${p.id}">
+        <article class="post" data-id="${esc(p.id)}">
           <div class="post__top">
             <div class="post__author"><span class="post__name">${esc(p.author)}</span><span class="post__time">·  ${ago(p.ts)}</span></div>
             <span class="post__top-right">${isMine(p) ? '<button class="icon-btn" data-act="edit">수정</button><button class="icon-btn icon-btn--del" data-act="del">삭제</button>' : ''}<span class="badge badge--${p.cat}">${CATS[p.cat]}</span></span>
@@ -361,7 +501,7 @@
           <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="ce-ok">저장</button></div>`,
           (m, close) => {
             const save = () => {
-              const v = m.querySelector('#ce-t').value.trim(); if (!v) return;
+              const v = m.querySelector('#ce-t').value.trim().slice(0, 80); if (!v) return;
               if (v === c.t) { close(); return; }
               confirmBox('댓글을 이렇게 수정할까요?', () => {
                 c.t = v; persist(); close(); renderFeed(); toast('댓글을 수정했어요');
@@ -377,7 +517,7 @@
     $('#feed').addEventListener('submit', (e) => {
       e.preventDefault();
       const el = e.target.closest('.post'); const p = posts.find((x) => x.id === el.dataset.id);
-      const v = e.target.querySelector('input').value.trim(); if (!v) return;
+      const v = e.target.querySelector('input').value.trim().slice(0, 80); if (!v) return;
       if (!user) return;
       confirmBox('댓글을 등록할까요?', () => {
         p.comments.push({ a: user.nick, u: user.id, t: v }); open.add(p.id); persist(); renderFeed(); toast('댓글을 남겼어요');
@@ -402,10 +542,10 @@
       (m, close) => {
         $('#e-ok', m).addEventListener('click', () => {
           const title = $('#e-title', m).value.trim();
-          const items = $('#e-items', m).value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => /^\[x\]\s*/i.test(l) ? { t: l.replace(/^\[x\]\s*/i, ''), d: 1 } : { t: l, d: 0 }).filter((i) => i.t);
+          const items = $('#e-items', m).value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => /^\[x\]\s*/i.test(l) ? { t: l.replace(/^\[x\]\s*/i, '').slice(0, 40), d: 1 } : { t: l.slice(0, 40), d: 0 }).filter((i) => i.t).slice(0, 20);
           if (!title) return toast('제목을 입력해 주세요');
           if (!items.length) return toast('목표를 한 개 이상 적어 주세요');
-          Object.assign(p, { title, intro: $('#e-intro', m).value.trim(), cat: $('#e-cat', m).value, tag: $('#e-tag', m).value, items });
+          Object.assign(p, { title: title.slice(0, 30), intro: $('#e-intro', m).value.trim().slice(0, 60), cat: $('#e-cat', m).value, tag: $('#e-tag', m).value, items });
           persist(); renderAll(); close(); toast('글을 수정했어요');
         });
       });
@@ -423,7 +563,7 @@
           <label class="field">태그<select id="s-tag">${Object.keys(TAG_BASE).map((t) => `<option>${t}</option>`).join('')}</select></label>
         </div>
         <div class="field">공개할 목표 선택
-          <div class="pick">${goals.length ? goals.map((g) => `<label><input type="checkbox" value="${g.id}" checked> ${esc(g.title)} <span style="color:var(--muted)">· ${STATUS[g.status].name}</span></label>`).join('') : '<span style="font-weight:400">내 리스트에 목표가 없어요. 먼저 목표를 추가해 주세요.</span>'}</div>
+          <div class="pick">${goals.length ? goals.map((g) => `<label><input type="checkbox" value="${esc(g.id)}" checked> ${esc(g.title)} <span style="color:var(--muted)">· ${STATUS[g.status].name}</span></label>`).join('') : '<span style="font-weight:400">내 리스트에 목표가 없어요. 먼저 목표를 추가해 주세요.</span>'}</div>
         </div>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="s-ok">공유하기</button></div>`,
       (m, close) => {
@@ -434,7 +574,7 @@
           if (!ids.length) { toast('공유할 목표를 선택해 주세요'); return; }
           posts.unshift({
             id: uid(), owner: user.id, author: user.nick, ts: Date.now(), cat: $('#s-cat', m).value, tag: $('#s-tag', m).value,
-            title, intro: $('#s-intro', m).value.trim() || '나의 버킷리스트를 공유해요.',
+            title: title.slice(0, 30), intro: $('#s-intro', m).value.trim().slice(0, 60) || '나의 버킷리스트를 공유해요.',
             items: ids.map((id) => goals.find((g) => g.id === id)).map((g) => ({ t: g.title, d: g.status === 'done' ? 1 : 0 })),
             cheers: 0, comments: [],
           });
@@ -446,8 +586,8 @@
 
     renderAll();
     if (location.hash) {
-      const t = document.getElementById(location.hash.slice(1));
-      const el = $(`.post[data-id="${location.hash.slice(1)}"]`); if (el) el.scrollIntoView({ block: 'center' });
+      const want = location.hash.slice(1);
+      const el = [...document.querySelectorAll('.post')].find((x) => x.dataset.id === want); if (el) el.scrollIntoView({ block: 'center' });
     }
   }
 
@@ -456,6 +596,7 @@
   if (page === 'login') initLogin();
   if (page === 'home') initHome();
   if (page === 'community') initCommunity();
+  if (page === 'admin') initAdmin();
 })();
 
 
