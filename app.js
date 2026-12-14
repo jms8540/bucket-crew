@@ -104,7 +104,11 @@
       ? `<span class="auth-box"><span><b>${esc(u.nick)}</b>님</span><button class="auth-link" id="logoutBtn">로그아웃</button></span>`
       : `<a class="auth-link" href="login.html?next=${encodeURIComponent(here())}">로그인 / 회원가입</a>`;
     const menu = $('.menu');
-    if (isAdmin() && menu && !menu.querySelector('[href="admin.html"]')) menu.insertAdjacentHTML('beforeend', '<a class="menu__item" href="admin.html">관리자</a>');
+    // 관리자 링크는 여기서만 만든다. 중복 확인은 href가 아니라 data 속성으로 한다 (호스팅이 링크 주소를 바꿔도 안전)
+    if (isAdmin() && menu && !menu.querySelector('[data-admin-link]')) {
+      const cur = document.body.dataset.page === 'admin' ? ' menu__item--current' : '';
+      menu.insertAdjacentHTML('beforeend', `<a class="menu__item${cur}" href="admin.html" data-admin-link>관리자</a>`);
+    }
     const lo = $('#logoutBtn');
     if (lo) lo.addEventListener('click', () => { localStorage.removeItem('bn_session'); toast('로그아웃했어요'); setTimeout(() => location.reload(), 500); });
   }
