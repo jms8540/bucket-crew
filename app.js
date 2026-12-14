@@ -35,6 +35,19 @@
     const first = m.querySelector('input,textarea,select'); if (first) first.focus();
   }
 
+  // 확인 팝업: 확인을 누르면 onOk 실행
+  function confirmBox(msg, onOk, okLabel) {
+    modal(`
+      <h3>확인</h3>
+      <p style="font-size:14px;line-height:22px;color:var(--text)">${msg}</p>
+      <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="c-ok">${okLabel || '확인'}</button></div>`,
+      (m, close) => {
+        const ok = m.querySelector('#c-ok');
+        ok.addEventListener('click', () => { close(); onOk(); });
+        ok.focus();
+      });
+  }
+
   function dropdown(btn, menu, options, current, onPick) {
     const render = () => {
       menu.innerHTML = options.map((o) => `<button data-v="${o[0]}" class="${o[0] === current ? 'on' : ''}">${o[1]}</button>`).join('');
@@ -299,7 +312,7 @@
             <button class="btn-share" data-act="share">링크 공유  ↗</button>
           </div>
           <div class="comments" ${open.has(p.id) ? '' : 'hidden'}>
-            ${p.comments.map((c, i) => `<p class="comment"><b>${esc(c.a)}</b>${esc(c.t)}${user && c.u === user.id ? `<button class="x" data-cdel="${i}">삭제</button>` : ''}</p>`).join('')}
+            ${p.comments.map((c, i) => `<p class="comment"><b>${esc(c.a)}</b>${esc(c.t)}${user && c.u === user.id ? `<button class="x" data-cedit="${i}">수정</button><button class="x" data-cdel="${i}">삭제</button>` : ''}</p>`).join('')}
             ${user ? '<form class="comment-form"><input placeholder="응원의 한마디를 남겨요" maxlength="80"><button>등록</button></form>' : '<p class="comment" style="color:var(--muted)">댓글은 <a href="login.html?next=community.html" style="color:var(--blue);font-weight:700">로그인</a> 후 남길 수 있어요.</p>'}
           </div>
         </article>`).join('') : '<p class="empty">조건에 맞는 리스트가 아직 없어요.</p>';
@@ -321,6 +334,7 @@
       const act = e.target.closest('[data-act]')?.dataset.act;
       const item = e.target.closest('.checklist__item');
       const cd = e.target.closest('[data-cdel]');
+      const ce = e.target.closest('[data-cedit]');
       if (act === 'comments') { open.has(p.id) ? open.delete(p.id) : open.add(p.id); renderFeed(); }
       else if (act === 'share') {
         copy(location.href.split('#')[0].replace(/[^/]*$/, '') + 'community.html#' + p.id).then(() => toast('링크를 복사했어요 🔗'));
@@ -332,7 +346,31 @@
         const i = p.cheeredBy.indexOf(user.id); i < 0 ? p.cheeredBy.push(user.id) : p.cheeredBy.splice(i, 1);
         persist(); renderFeed();
       }
-      else if (cd) { p.comments.splice(+cd.dataset.cdel, 1); persist(); renderFeed(); }
+      else if (cd) {
+        const c = p.comments[+cd.dataset.cdel]; if (!c || !user || c.u !== user.id) return;
+        confirmBox('이 댓글을 삭제할까요?', () => {
+          const i = p.comments.indexOf(c); if (i < 0) return;
+          p.comments.splice(i, 1); persist(); renderFeed(); toast('댓글을 삭제했어요');
+        }, '삭제');
+      }
+      else if (ce) {
+        const c = p.comments[+ce.dataset.cedit]; if (!c || !user || c.u !== user.id) return;
+        modal(`
+          <h3>댓글 수정</h3>
+          <label class="field">내용<input id="ce-t" maxlength="80" value="${esc(c.t)}"></label>
+          <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="ce-ok">저장</button></div>`,
+          (m, close) => {
+            const save = () => {
+              const v = m.querySelector('#ce-t').value.trim(); if (!v) return;
+              if (v === c.t) { close(); return; }
+              confirmBox('댓글을 이렇게 수정할까요?', () => {
+                c.t = v; persist(); close(); renderFeed(); toast('댓글을 수정했어요');
+              }, '수정');
+            };
+            m.querySelector('#ce-ok').addEventListener('click', save);
+            m.querySelector('#ce-t').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') save(); });
+          });
+      }
       else if (act === 'del') { if (confirm('이 글을 삭제할까요?')) { posts = posts.filter((x) => x.id !== p.id); persist(); renderAll(); toast('삭제했어요'); } }
       else if (act === 'edit') editPost(p);
     });
@@ -340,7 +378,10 @@
       e.preventDefault();
       const el = e.target.closest('.post'); const p = posts.find((x) => x.id === el.dataset.id);
       const v = e.target.querySelector('input').value.trim(); if (!v) return;
-      if (!user) return; p.comments.push({ a: user.nick, u: user.id, t: v }); open.add(p.id); persist(); renderFeed(); toast('댓글을 남겼어요');
+      if (!user) return;
+      confirmBox('댓글을 등록할까요?', () => {
+        p.comments.push({ a: user.nick, u: user.id, t: v }); open.add(p.id); persist(); renderFeed(); toast('댓글을 남겼어요');
+      }, '등록');
     });
 
     const labels = { new: '최신순', cheer: '응원순' };
