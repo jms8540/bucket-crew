@@ -546,7 +546,7 @@ img, svg, video { max-width: 100%; }
  * 관리자로 확인되기 전에는 화면 전체를 숨긴다 (app.js의 initAdmin이 admin-ok를 붙임)
  * ===================================================== */
 body[data-page="admin"]:not(.admin-ok) .page { display: none; }
-.stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+.stat-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
 .stat { background: var(--white); border: 1px solid var(--line); border-radius: 13px; padding: 16px 18px; }
 .stat__n { font-family: var(--font-en); font-weight: 800; font-size: 34px; line-height: 40px; letter-spacing: -1.2px; }
 .stat__label { font-size: 13px; line-height: 20px; color: var(--text); }
@@ -566,3 +566,66 @@ body[data-page="admin"]:not(.admin-ok) .page { display: none; }
 :root[data-theme="dark"] .btn-danger:hover { background: #4a2330; }
 @media (max-width: 1024px) { .stat-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 720px) { .stat-grid { grid-template-columns: repeat(2, 1fr); } .stat__n { font-size: 30px; } }
+
+/* =====================================================
+ * 홈 (home.html): 인기 버킷리스트 + MBTI별 추천
+ * ===================================================== */
+.hero--home { padding: 52px 44px; }
+.hero--home .hero__copy { gap: 16px; }
+.pop-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.pop-card { background: var(--white); border: 1px solid var(--line); border-radius: 13px; padding: 18px 20px; display: flex; flex-direction: column; gap: 13px; }
+.pop-card__top { display: flex; justify-content: space-between; align-items: center; }
+.pop-card__rank { font-family: var(--font-en); font-weight: 800; font-size: 32px; line-height: 32px; letter-spacing: -1px; color: var(--blue-ink); }
+.pop-card .post__title { font-size: 19px; line-height: 28px; letter-spacing: -.55px; }
+.pop-card .checklist__item { min-height: 0; cursor: default; pointer-events: none; }
+.pop-card__foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; line-height: 18px; color: var(--text); }
+.section--mbti { padding-top: 12px; }
+.mbti-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+.mbti-grid .chip { text-align: center; font-family: var(--font-en); font-weight: 700; letter-spacing: .3px; }
+.mbti-panel { background: var(--white); border: 1px solid var(--line); border-radius: 13px; padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+.mbti-panel__head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.mbti-panel__type { font-family: var(--font-en); font-weight: 800; font-size: 34px; line-height: 40px; letter-spacing: -1.2px; color: var(--blue-ink); }
+.mbti-panel__tag { font-size: 15px; line-height: 24px; color: var(--text); }
+.rec-list { list-style: none; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.rec { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.rec__title { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; line-height: 21px; letter-spacing: -.2px; overflow-wrap: anywhere; }
+.rec .btn-small { flex-shrink: 0; }
+.btn-small[disabled] { background: var(--blue-soft); color: var(--blue-ink); cursor: default; filter: none; }
+@media (max-width: 1024px) {
+  .hero--home { padding: 40px 32px; }
+  .pop-grid { grid-template-columns: repeat(2, 1fr); }
+  .mbti-grid { grid-template-columns: repeat(4, 1fr); }
+}
+@media (max-width: 720px) {
+  .hero--home { padding: 28px 22px; }
+  .pop-grid, .rec-list { grid-template-columns: 1fr; }
+  .mbti-panel { padding: 18px 16px; }
+  /* 좁은 화면: 제목은 한 줄을 다 쓰고, 담기 버튼은 아래에 전체 폭으로 */
+  .rec { flex-wrap: wrap; }
+  .rec__title { flex: 1 1 calc(100% - 64px); }
+  .rec .btn-small { width: 100%; }
+  .mbti-panel__type { font-size: 30px; }
+}
+
+/* =====================================================
+ * 크루원 모집 (community.html)
+ * ===================================================== */
+.section--crew { padding-bottom: 8px; }
+.crew-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.crew-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.crew-card { background: var(--white); border: 1px solid var(--line); border-radius: 13px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.crew-card__top { display: flex; justify-content: space-between; align-items: center; }
+.crew-state { padding: 4px 9px; border-radius: 6px; font-weight: 700; font-size: 11px; line-height: 16px; background: var(--lime-soft); color: #192343; }
+.crew-state--closed { background: #f0f0ec; color: #505a64; }
+.crew-slots-row { display: flex; align-items: center; gap: 12px; }
+.crew-slots { display: flex; gap: 6px; flex-wrap: wrap; }
+.crew-slot { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--blue-ink); }
+.crew-slot--on { background: var(--blue); border-color: var(--blue); }
+.crew-count { font-family: var(--font-en); font-weight: 700; font-size: 13px; color: var(--navy); white-space: nowrap; }
+.crew-members { font-size: 12px; line-height: 18px; color: var(--text); overflow-wrap: anywhere; }
+.crew-card__foot { margin-top: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn-small--line { background: transparent; color: var(--blue-ink); box-shadow: inset 0 0 0 1.5px currentColor; }
+:root[data-theme="dark"] .crew-state--closed { background: #243371; color: #b4bdd6; }
+:root[data-theme="dark"] .crew-slot--on { background: var(--blue-ink); border-color: var(--blue-ink); }
+@media (max-width: 1024px) { .crew-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 720px) { .crew-grid { grid-template-columns: 1fr; } }

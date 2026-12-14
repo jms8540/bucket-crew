@@ -15,13 +15,14 @@
 <div class="page">
 
   <header class="nav">
-    <a class="brand" href="index.html">
+    <a class="brand" href="home.html">
       <span class="brand__mark">✦</span>
       <span class="brand__name">버킷크루</span>
     </a>
     <nav class="menu">
+      <a class="menu__item" href="home.html">홈</a>
       <a class="menu__item" href="index.html">내 리스트</a>
-      <a class="menu__item" href="community.html">커뮤니티</a>
+      <a class="menu__item" href="community.html">커뮤니티/크루</a>
     </nav>
     <div class="nav__right"><span id="authBox"></span></div>
   </header>
@@ -47,6 +48,14 @@
       <div class="table-wrap"><table class="table">
         <thead><tr><th>제목</th><th>작성자</th><th>카테고리</th><th>응원</th><th>댓글</th><th></th></tr></thead>
         <tbody id="adminPosts"></tbody>
+      </table></div>
+    </section>
+
+    <section class="admin-block">
+      <h2 class="admin-block__title">크루 모집</h2>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>크루</th><th>크루장</th><th>인원</th><th>상태</th><th></th></tr></thead>
+        <tbody id="adminCrews"></tbody>
       </table></div>
     </section>
 

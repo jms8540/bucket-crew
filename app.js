@@ -331,6 +331,16 @@
   ];
   const TAG_BASE = { '#나의첫도전': 21, '#혼자여행': 15, '#한달습관': 9 };
 
+  // 크루 모집 예시 (크루장 owner가 없어서 일반 회원은 수정할 수 없다)
+  const SEED_CREWS = [
+    { id: 'c1', title: '제주에서 한 달 살기 크루', desc: '같이 숙소를 구하고 주말마다 오름을 걸어요.', cat: 'travel', date: '2027-03', max: 4, ts: h(30),
+      members: [{ u: 'seed-1', nick: '느린여행자' }, { u: 'seed-2', nick: '바다집' }] },
+    { id: 'c2', title: '한 달에 책 한 권, 독서 크루', desc: '읽고 나서 한 줄 소감을 나눠요. 부담 없이 시작해요.', cat: 'growth', date: '2027-12', max: 5, ts: h(52),
+      members: [{ u: 'seed-3', nick: '종이별' }, { u: 'seed-4', nick: '모카' }, { u: 'seed-5', nick: '하루한장' }] },
+    { id: 'c3', title: '30일 아침 러닝 크루', desc: '5시 반에 모여 3km부터 천천히 달려요.', cat: 'health', date: '2027-01', max: 4, ts: h(80),
+      members: [{ u: 'seed-6', nick: '아침러너' }] },
+  ];
+
   const ago = (ts) => {
     const m = Math.max(1, Math.floor((Date.now() - ts) / 60000));
     if (m < 60) return `${m}분 전`;
@@ -352,6 +362,163 @@
   };
 
   /* =====================================================
+   * 크루원 모집 (community.html)
+   * ===================================================== */
+  const normCrew = (c) => {
+    const max = Math.min(6, Math.max(2, Math.round(Number(c.max)) || 4));
+    const seen = new Set();
+    const members = (Array.isArray(c.members) ? c.members : []).filter((m) => m && typeof m === 'object' && !seen.has(String(m.u)) && seen.add(String(m.u)))
+      .map((m) => ({ u: String(m.u), nick: String(m.nick ?? '') })).slice(0, max);
+    return {
+      ...c, id: String(c.id ?? uid()), owner: String(c.owner ?? ''), title: String(c.title ?? ''), desc: String(c.desc ?? ''),
+      cat: Object.hasOwn(CATS, c.cat) ? c.cat : 'travel', date: /^\d{4}-\d{2}$/.test(c.date || '') ? c.date : '',
+      max, members, ts: Number(c.ts) || Date.now(), closed: !!c.closed,
+    };
+  };
+  const readCrews = () => {
+    const raw = load('bn_crews', null);
+    return (Array.isArray(raw) ? raw : (save('bn_crews', SEED_CREWS), SEED_CREWS)).filter((c) => c && typeof c === 'object').map(normCrew);
+  };
+  const crewFull = (c) => c.closed || c.members.length >= c.max;
+
+  function initCrews() {
+    const user = me();
+    let crews = readCrews(), only = 'all';
+    const persist = () => save('bn_crews', crews);
+    const isMember = (c) => !!user && c.members.some((m) => m.u === user.id);
+    const isHost = (c) => !!user && c.owner === user.id;
+
+    function renderFilters() {
+      $('#crewFilters').innerHTML = [['all', '전체'], ['open', '모집 중']].map(([k, n]) =>
+        `<button class="chip ${only === k ? 'chip--active' : ''}" data-cf="${k}">${n}</button>`).join('');
+    }
+    const card = (c) => {
+      const f = crewFull(c);
+      const slots = Array.from({ length: c.max }, (_, i) => `<span class="crew-slot ${i < c.members.length ? 'crew-slot--on' : ''}"></span>`).join('');
+      let act;
+      if (isHost(c)) act = `<button class="btn-small btn-small--line" data-crew="toggle">${c.closed ? '모집 다시 열기' : '모집 마감'}</button><button class="btn-danger" data-crew="del">삭제</button>`;
+      else if (isMember(c)) act = '<button class="btn-small btn-small--line" data-crew="leave">참여 취소</button>';
+      else act = f ? '<button class="btn-small" disabled>모집 완료</button>' : '<button class="btn-small" data-crew="join">참여하기</button>';
+      return `
+        <article class="crew-card" data-id="${esc(c.id)}">
+          <div class="crew-card__top"><span class="badge badge--${esc(c.cat)}">${esc(CATS[c.cat])}</span><span class="crew-state ${f ? 'crew-state--closed' : ''}">${f ? '모집 완료' : '모집 중'}</span></div>
+          <div class="post__text"><h3 class="post__title">${esc(c.title)}</h3><p class="post__intro">${esc(c.desc)}</p></div>
+          <div class="crew-slots-row"><div class="crew-slots" role="img" aria-label="${c.members.length}명 참여, 최대 ${c.max}명">${slots}</div><span class="crew-count">${c.members.length} / ${c.max}명</span></div>
+          <p class="crew-members">${esc(c.members.map((m) => m.nick).join(', '))} · ${esc(fmtDate(c.date))} 목표</p>
+          <div class="crew-card__foot">${act}</div>
+        </article>`;
+    };
+    function render() {
+      renderFilters();
+      const list = crews.filter((c) => only === 'all' || !crewFull(c)).sort((x, y) => y.ts - x.ts);
+      $('#crewGrid').innerHTML = list.length ? list.map(card).join('')
+        : '<div class="empty"><h3 class="empty__title">모집 중인 크루가 없어요</h3><p class="empty__desc">같이 하고 싶은 목표가 있다면 먼저 크루를 만들어 보세요.</p></div>';
+    }
+
+    $('#crewFilters').addEventListener('click', (e) => { const b = e.target.closest('[data-cf]'); if (b) { only = b.dataset.cf; render(); } });
+    $('#crewGrid').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-crew]'); if (!btn) return;
+      const c = crews.find((x) => x.id === btn.closest('.crew-card').dataset.id); if (!c) return;
+      const act = btn.dataset.crew;
+      if (act === 'join') {
+        if (needLogin('로그인하면 크루에 참여할 수 있어요')) return;
+        if (crewFull(c)) { toast('이미 모집이 끝난 크루예요'); render(); return; }
+        if (!isMember(c)) c.members.push({ u: user.id, nick: user.nick });
+        persist(); render(); toast(`“${c.title}” 크루에 참여했어요`);
+      } else if (act === 'leave') {
+        if (!isMember(c) || isHost(c)) return;
+        c.members = c.members.filter((m) => m.u !== user.id); persist(); render(); toast('참여를 취소했어요');
+      } else if (act === 'toggle') {
+        if (!isHost(c)) return;
+        c.closed = !c.closed; persist(); render(); toast(c.closed ? '모집을 마감했어요' : '모집을 다시 열었어요');
+      } else if (act === 'del') {
+        if (!isHost(c)) return;
+        confirmBox('이 크루 모집을 삭제할까요? 참여한 사람들에게서도 사라져요.', () => { crews = crews.filter((x) => x.id !== c.id); persist(); render(); toast('크루를 삭제했어요'); }, '삭제');
+      }
+    });
+
+    $('#crewNew').addEventListener('click', () => {
+      if (needLogin('로그인하면 크루를 만들 수 있어요')) return;
+      if (crews.filter((c) => c.owner === user.id && !c.closed).length >= 3) { toast('모집 중인 크루는 3개까지 만들 수 있어요'); return; }
+      modal(`
+        <h3>크루 만들기</h3>
+        <label class="field">함께 이룰 목표<input id="cr-title" maxlength="30" placeholder="예) 제주에서 한 달 살기"></label>
+        <label class="field">소개<textarea id="cr-desc" rows="3" maxlength="100" placeholder="어떻게 함께할지 적어 주세요"></textarea></label>
+        <div class="row2">
+          <label class="field">카테고리<select id="cr-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+          <label class="field">모집 인원 (나 포함)<select id="cr-max">${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n}명</option>`).join('')}</select></label>
+        </div>
+        <label class="field">목표 시기<input id="cr-date" type="month"></label>
+        <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="cr-ok">만들기</button></div>`,
+      (m, close) => {
+        $('#cr-ok', m).addEventListener('click', () => {
+          const title = $('#cr-title', m).value.trim();
+          if (!title) { toast('함께 이룰 목표를 입력해 주세요'); $('#cr-title', m).focus(); return; }
+          crews.unshift(normCrew({
+            id: uid(), owner: user.id, title: title.slice(0, 30), desc: $('#cr-desc', m).value.trim().slice(0, 100), cat: $('#cr-cat', m).value,
+            date: $('#cr-date', m).value, max: Number($('#cr-max', m).value), members: [{ u: user.id, nick: user.nick }], ts: Date.now(), closed: false,
+          }));
+          persist(); only = 'all'; render(); close(); toast('크루 모집을 시작했어요 🎉');
+        });
+      });
+    });
+    render();
+  }
+
+  /* =====================================================
+   * 홈: 인기 버킷리스트 + MBTI별 추천
+   * ===================================================== */
+  function initLanding() {
+    // 인기 = 응원(좋아요) 수 상위 3개. 조회수는 따로 기록하지 않는다.
+    const score = (p) => p.cheers + p.cheeredBy.length;
+    const top = readPosts().sort((a, b) => score(b) - score(a) || b.ts - a.ts).slice(0, 3);
+    $('#popGrid').innerHTML = top.length ? top.map((p, i) => `
+      <article class="pop-card">
+        <div class="pop-card__top"><span class="pop-card__rank" aria-label="${i + 1}위">${i + 1}</span><span class="badge badge--${p.cat}">${CATS[p.cat]}</span></div>
+        <div class="post__text"><h3 class="post__title">${esc(p.title)}</h3><p class="post__intro">${esc(p.intro)}</p></div>
+        <ul class="checklist">${p.items.slice(0, 3).map((it) => `<li class="checklist__item"><span class="checkbox ${it.d ? 'checkbox--done' : ''}">${it.d ? '✓' : ''}</span><span class="checklist__label">${esc(it.t)}</span></li>`).join('')}</ul>
+        <div class="pop-card__foot"><span>${esc(p.author)} · 응원 ${score(p)} · 댓글 ${p.comments.length}</span><a class="btn-share" href="community.html#${esc(encodeURIComponent(p.id))}">보러 가기 ↗</a></div>
+      </article>`).join('')
+      : '<div class="empty"><h3 class="empty__title">아직 공유된 리스트가 없어요</h3><p class="empty__desc">첫 번째로 내 버킷리스트를 공유해 보세요.</p><a class="btn-primary" href="community.html">커뮤니티로 가기</a></div>';
+
+    const DATA = window.BN_MBTI || {};
+    let cur = load('bn_mbti', null); if (typeof cur !== 'string' || !Object.hasOwn(DATA, cur)) cur = null;
+    $('#mbtiChips').innerHTML = Object.keys(DATA).map((t) => `<button class="chip" data-mbti="${esc(t)}" aria-pressed="false">${esc(t)}</button>`).join('');
+
+    function renderMbti() {
+      document.querySelectorAll('[data-mbti]').forEach((b) => {
+        const on = b.dataset.mbti === cur; b.classList.toggle('chip--active', on); b.setAttribute('aria-pressed', String(on));
+      });
+      const d = cur && DATA[cur];
+      if (!d) { $('#mbtiPanel').innerHTML = '<div class="empty"><h3 class="empty__title">내 MBTI를 골라보세요</h3><p class="empty__desc">고르면 어울리는 버킷리스트를 4개 추천해 드려요.</p></div>'; return; }
+      const mine = me() ? getGoals().map((g) => g.title) : [];
+      $('#mbtiPanel').innerHTML = `
+        <div class="mbti-panel">
+          <div class="mbti-panel__head"><span class="mbti-panel__type">${esc(cur)}</span><span class="mbti-panel__tag">${esc(d.tag)}</span></div>
+          <ul class="rec-list">${d.goals.map(([cat, t], i) => `
+            <li class="rec"><span class="badge badge--${esc(cat)}">${esc(CATS[cat] || '')}</span><span class="rec__title">${esc(t)}</span>
+              ${mine.includes(t) ? '<button class="btn-small" disabled>담았어요 ✓</button>' : `<button class="btn-small" data-add="${i}">내 리스트에 담기</button>`}</li>`).join('')}
+          </ul>
+        </div>`;
+    }
+
+    $('#mbtiChips').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-mbti]'); if (!b) return;
+      cur = b.dataset.mbti; save('bn_mbti', cur); renderMbti();
+    });
+    $('#mbtiPanel').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-add]'); if (!b || !cur) return;
+      if (needLogin('로그인하면 내 리스트에 담을 수 있어요')) return;
+      const pick = DATA[cur].goals[Number(b.dataset.add)]; if (!pick) return;
+      const [cat, title] = pick, goals = getGoals();
+      if (goals.some((g) => g.title === title)) { toast('이미 내 리스트에 있어요'); return; }
+      goals.push({ id: uid(), cat, title: title.slice(0, 40), desc: `${cur} 추천 목표`, status: 'todo', date: '' });
+      save(goalKey(), goals); toast(`“${title}”를 내 리스트에 담았어요`); renderMbti();
+    });
+    renderMbti();
+  }
+
+  /* =====================================================
    * 관리자 (admin / 비밀번호는 위 ADMIN 해시)
    * 관리자가 아니면 아무것도 그리기 전에 홈으로 돌려보낸다.
    * ===================================================== */
@@ -361,12 +528,12 @@
     const goalsOf = (id) => { const g = load('bn_goals_' + id, []); return Array.isArray(g) ? g.length : 0; };
 
     function render() {
-      const all = users(), posts = readPosts();
+      const all = users(), posts = readPosts(), crews = readCrews();
       const ids = Object.keys(all);
       const comments = posts.reduce((n, p) => n + p.comments.length, 0);
       const cheers = posts.reduce((n, p) => n + p.cheers + p.cheeredBy.length, 0);
       const goals = ids.reduce((n, id) => n + goalsOf(id), 0);
-      const stats = [['회원', ids.length], ['등록된 목표', goals], ['공유된 글', posts.length], ['댓글', comments], ['응원', cheers]];
+      const stats = [['회원', ids.length], ['등록된 목표', goals], ['공유된 글', posts.length], ['크루', crews.length], ['댓글', comments], ['응원', cheers]];
       $('#adminStats').innerHTML = stats.map(([l, n]) => `<div class="stat"><div class="stat__n">${n}</div><div class="stat__label">${l}</div></div>`).join('');
 
       $('#adminUsers').innerHTML = ids.length ? ids.map((id) => `
@@ -378,6 +545,11 @@
         <tr><td>${esc(p.title)}</td><td>${esc(p.author)}</td><td>${esc(CATS[p.cat])}</td><td>${p.cheers + p.cheeredBy.length}</td><td>${p.comments.length}</td>
         <td><button class="btn-danger" data-del-post="${esc(p.id)}">삭제</button></td></tr>`).join('')
         : '<tr><td colspan="6" class="table__empty">공유된 글이 없어요.</td></tr>';
+
+      $('#adminCrews').innerHTML = crews.length ? crews.map((c) => `
+        <tr><td>${esc(c.title)}</td><td>${esc(c.members[0] ? c.members[0].nick : '-')}</td><td>${c.members.length} / ${c.max}</td><td>${crewFull(c) ? '모집 완료' : '모집 중'}</td>
+        <td><button class="btn-danger" data-del-crew="${esc(c.id)}">삭제</button></td></tr>`).join('')
+        : '<tr><td colspan="5" class="table__empty">모집 중인 크루가 없어요.</td></tr>';
 
       const rows = posts.flatMap((p) => p.comments.map((c, i) => ({ p, c, i })));
       $('#adminComments').innerHTML = rows.length ? rows.map(({ p, c, i }) => `
@@ -391,18 +563,24 @@
     const savePosts = (posts) => save('bn_posts2', posts);
 
     document.body.addEventListener('click', (e) => {
-      const u = e.target.closest('[data-del-user]'), p = e.target.closest('[data-del-post]'), c = e.target.closest('[data-del-comment]');
+      const u = e.target.closest('[data-del-user]'), p = e.target.closest('[data-del-post]'), c = e.target.closest('[data-del-comment]'), cr = e.target.closest('[data-del-crew]');
       if (u) {
         const id = u.dataset.delUser, all = users(); if (!Object.hasOwn(all, id)) return;
         confirmBox(`회원 “${esc(all[id].nick)}”(${esc(id)})의 계정, 목표, 공유한 글, 댓글을 모두 삭제할까요?`, guarded(() => {
           delete all[id]; save('bn_users', all); localStorage.removeItem('bn_goals_' + id);
           const posts = readPosts().filter((x) => x.owner !== id);
           posts.forEach((x) => { x.comments = x.comments.filter((cm) => cm.u !== id); x.cheeredBy = x.cheeredBy.filter((v) => v !== id); });
-          savePosts(posts); toast('회원을 삭제했어요');
+          savePosts(posts);
+          // 그 회원이 만든 크루는 삭제하고, 다른 크루의 참여 기록에서도 뺀다
+          save('bn_crews', readCrews().filter((x) => x.owner !== id).map((x) => ({ ...x, members: x.members.filter((m) => m.u !== id) })));
+          toast('회원을 삭제했어요');
         }), '삭제');
       } else if (p) {
         const id = p.dataset.delPost;
         confirmBox('이 글을 삭제할까요? 달린 댓글도 함께 사라져요.', guarded(() => { savePosts(readPosts().filter((x) => x.id !== id)); toast('글을 삭제했어요'); }), '삭제');
+      } else if (cr) {
+        const id = cr.dataset.delCrew;
+        confirmBox('이 크루 모집을 삭제할까요?', guarded(() => { save('bn_crews', readCrews().filter((x) => x.id !== id)); toast('크루를 삭제했어요'); }), '삭제');
       } else if (c) {
         const id = c.dataset.delComment, i = Number(c.dataset.i);
         confirmBox('이 댓글을 삭제할까요?', guarded(() => {
@@ -599,8 +777,9 @@
   renderAuthBox();
   if (page === 'login') initLogin();
   if (page === 'home') initHome();
-  if (page === 'community') initCommunity();
+  if (page === 'community') { initCommunity(); initCrews(); }
   if (page === 'admin') initAdmin();
+  if (page === 'landing') initLanding();
 })();
 
 

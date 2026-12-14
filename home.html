@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>버킷크루 · 홈</title>
+  <meta name="description" content="지금 가장 응원받는 버킷리스트를 구경하고, 내 MBTI에 어울리는 도전을 골라보세요.">
+  <script src="theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="landing">
+<div class="page">
+
+  <header class="nav">
+    <a class="brand" href="home.html">
+      <span class="brand__mark">✦</span>
+      <span class="brand__name">버킷크루</span>
+    </a>
+    <nav class="menu">
+      <a class="menu__item menu__item--current" href="home.html">홈</a>
+      <a class="menu__item" href="index.html">내 리스트</a>
+      <a class="menu__item" href="community.html">커뮤니티/크루</a>
+    </nav>
+    <div class="nav__right"><span id="authBox"></span></div>
+  </header>
+
+  <section class="hero-wrap">
+    <div class="hero hero--home">
+      <div class="hero__copy">
+        <h1 class="hero__title">지금 가장 응원받는<br>버킷리스트부터 둘러봐요.</h1>
+        <p class="hero__desc">인기 리스트를 구경하고, 내 MBTI에 어울리는 도전도 골라보세요.</p>
+        <a class="btn-lime" href="index.html"><span>내 리스트 보기</span><span class="btn-lime__arrow">→</span></a>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <section class="section" id="popular">
+      <div class="section__head">
+        <p class="section__index">03  /  POPULAR</p>
+        <h2 class="section__title">인기 버킷리스트</h2>
+        <p class="section__desc">응원을 많이 받은 순서예요. 마음에 들면 커뮤니티에서 응원해 보세요.</p>
+      </div>
+      <div class="pop-grid" id="popGrid"></div>
+    </section>
+
+    <section class="section section--mbti" id="mbti">
+      <div class="section__head">
+        <p class="section__index">04  /  FOR YOUR TYPE</p>
+        <h2 class="section__title">MBTI별 버킷리스트 추천</h2>
+        <p class="section__desc">내 유형을 고르면 어울리는 도전을 추천해요. 재미로 참고해 주세요. 어떤 유형이든 하고 싶은 일이 먼저예요.</p>
+      </div>
+      <div class="mbti-grid" id="mbtiChips"></div>
+      <div id="mbtiPanel"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer__brand">
+      <span class="footer__name">버킷크루</span>
+      <span class="footer__slogan">하고 싶은 일을 잊지 않도록.</span>
+    </div>
+    <span class="footer__copy">© 2026 BUCKET NOTE</span>
+  </footer>
+
+</div>
+<script src="mbti.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

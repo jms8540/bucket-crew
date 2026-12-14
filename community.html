@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>버킷크루 · 커뮤니티</title>
+  <title>버킷크루 · 커뮤니티/크루</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
@@ -14,13 +14,14 @@
 <div class="page">
 
   <header class="nav">
-    <a class="brand" href="index.html">
+    <a class="brand" href="home.html">
       <span class="brand__mark">✦</span>
       <span class="brand__name">버킷크루</span>
     </a>
     <nav class="menu menu--community">
+      <a class="menu__item" href="home.html">홈</a>
       <a class="menu__item" href="index.html">내 리스트</a>
-      <a class="menu__item menu__item--current" href="community.html">커뮤니티</a>
+      <a class="menu__item menu__item--current" href="community.html">커뮤니티/크루</a>
     </nav>
     <div class="nav__right"><span id="authBox"></span>
       <button class="btn-primary" data-share-open><span class="btn-primary__plus">+</span><span>내 리스트 공유</span></button></div>
@@ -43,6 +44,19 @@
         <button class="topic-card__tag" data-tag="#나의첫도전">#나의첫도전</button>
       </aside>
     </div>
+  </section>
+
+  <section class="section section--crew" id="crew">
+    <div class="crew-head">
+      <div class="section__head">
+        <p class="section__index">CREW  /  RECRUIT</p>
+        <h2 class="section__title">크루원 모집</h2>
+        <p class="section__desc">같은 버킷리스트를 함께 이룰 사람들을 모아요. 작은 크루가 오래 가요.</p>
+      </div>
+      <button class="btn-primary" id="crewNew"><span class="btn-primary__plus">+</span><span>크루 만들기</span></button>
+    </div>
+    <div class="toolbar"><div class="filters" id="crewFilters"></div></div>
+    <div class="crew-grid" id="crewGrid"></div>
   </section>
 
   <main class="section section--discover">
