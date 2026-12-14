@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>버킷크루 · 내 리스트</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="home">
+<div class="page">
+
+  <header class="nav">
+    <a class="brand" href="index.html">
+      <span class="brand__mark">✦</span>
+      <span class="brand__name">버킷크루</span>
+    </a>
+    <nav class="menu">
+      <a class="menu__item menu__item--current" href="index.html">내 리스트</a>
+      <a class="menu__item" href="community.html">커뮤니티</a>
+    </nav>
+    <div class="nav__right"><span id="authBox"></span>
+      <button class="btn-primary" id="addGoalBtn"><span class="btn-primary__plus">+</span><span>새 목표 추가</span></button></div>
+  </header>
+
+  <section class="hero-wrap">
+    <div class="hero">
+      <div class="hero__copy">
+        <div class="series"><span class="series__dot"></span><span class="series__label">BUCKET NOTE  /  VOL. 01</span></div>
+        <h1 class="hero__title">언젠가 하고 싶은 일,<br>오늘의 리스트로.</h1>
+        <p class="hero__desc">하고 싶은 일을 기록하고, 나만의 속도로 하나씩 이뤄보세요.</p>
+        <a class="btn-lime" href="#my-list"><span>내 리스트 보기</span><span class="btn-lime__arrow">↓</span></a>
+      </div>
+
+      <aside class="progress-card">
+        <div class="progress-card__head">
+          <span class="progress-card__label">나의 달성 현황</span>
+          <span class="progress-card__year">2026</span>
+        </div>
+        <div class="progress-card__count">
+          <span class="progress-card__done" id="pDone">02</span>
+          <span class="progress-card__total" id="pTotal">/ 06</span>
+        </div>
+        <div class="progress-bar" id="pBar"></div>
+        <div class="progress-card__foot">
+          <span class="progress-card__desc" id="pDesc"></span>
+          <span class="progress-card__pct" id="pPct"></span>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <main class="section" id="my-list">
+    <div class="section__head">
+      <p class="section__index">01  /  MY BUCKET LIST</p>
+      <h2 class="section__title">나의 버킷리스트</h2>
+      <p class="section__desc">오래 품어온 꿈부터 이번 주에 해볼 작은 도전까지.</p>
+    </div>
+
+    <div class="notice" id="notice" hidden></div>
+
+    <div class="toolbar">
+      <div class="filters" id="filters"></div>
+      <div class="dropdown"><button class="chip sort" id="sortBtn"><span id="sortLabel">등록순</span><span class="sort__caret">▾</span></button><div class="dropdown__menu" id="sortMenu" hidden></div></div>
+    </div>
+
+    <div class="goal-grid" id="goalGrid"></div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer__brand">
+      <span class="footer__name">버킷크루</span>
+      <span class="footer__slogan">하고 싶은 일을 잊지 않도록.</span>
+    </div>
+    <span class="footer__copy">© 2026 BUCKET NOTE</span>
+  </footer>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>

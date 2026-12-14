@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>버킷크루 · 로그인</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-page="login">
+<div class="page">
+  <header class="nav">
+    <span class="brand"><span class="brand__mark">✦</span><span class="brand__name">버킷크루</span></span>
+    <div class="nav__right"><button type="button" class="btn-back" id="backBtn">← 뒤로가기</button></div>
+  </header>
+
+  <main class="auth">
+    <div class="auth__card">
+      <p class="section__index">BUCKET NOTE  /  ACCOUNT</p>
+      <h1 class="auth__title" id="authTitle">로그인</h1>
+      <div class="auth__tabs">
+        <button class="chip chip--active" data-mode="login">로그인</button>
+        <button class="chip" data-mode="signup">회원가입</button>
+      </div>
+      <form id="authForm" class="auth__form" autocomplete="off">
+        <label class="field">아이디<input id="a-id" maxlength="20" placeholder="영문/숫자 3~20자" required></label>
+        <label class="field" id="a-nick-wrap" hidden>닉네임<input id="a-nick" maxlength="12" placeholder="커뮤니티에 표시될 이름"></label>
+        <label class="field">비밀번호<input id="a-pw" type="password" maxlength="40" placeholder="4자 이상" required></label>
+        <label class="field" id="a-pw2-wrap" hidden>비밀번호 확인<input id="a-pw2" type="password" maxlength="40"></label>
+        <p class="auth__err" id="authErr"></p>
+        <button class="btn-solid auth__submit" id="authSubmit">로그인</button>
+      </form>
+      <p class="auth__hint">계정은 이 브라우저에만 저장돼요. (데모용)</p>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer__brand"><span class="footer__name">버킷크루</span><span class="footer__slogan">하고 싶은 일을 잊지 않도록.</span></div>
+    <span class="footer__copy">© 2026 BUCKET NOTE</span>
+  </footer>
+</div>
+<script src="app.js"></script>
+<script>
+  document.getElementById('backBtn').addEventListener('click', function () {
+    if (history.length > 1 && document.referrer) history.back(); else location.href = 'index.html';
+  });
+</script>
+</body>
+</html>

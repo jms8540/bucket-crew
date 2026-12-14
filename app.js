@@ -1,0 +1,436 @@
+/* 버킷노트 — 공용 스크립트 (localStorage 사용, 더미 데이터 포함) */
+(() => {
+  const CATS = { travel: '여행', growth: '성장', hobby: '취미', health: '건강', create: '창작' };
+  const STATUS = {
+    todo:  { name: '예정',   icon: '○' },
+    doing: { name: '진행 중', icon: '●' },
+    done:  { name: '완료',   icon: '✓' },
+  };
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+  /* ---------- 공용 UI ---------- */
+  function toast(msg) {
+    document.querySelectorAll('.toast').forEach((t) => t.remove());
+    const t = document.createElement('div');
+    t.className = 'toast'; t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 2200);
+  }
+
+  function modal(html, onMount) {
+    const m = document.createElement('div');
+    m.className = 'modal';
+    m.innerHTML = `<div class="modal__box" role="dialog">${html}</div>`;
+    const close = () => { m.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    m.addEventListener('mousedown', (e) => { if (e.target === m) close(); });
+    m.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+    document.body.appendChild(m);
+    onMount(m, close);
+    const first = m.querySelector('input,textarea,select'); if (first) first.focus();
+  }
+
+  function dropdown(btn, menu, options, current, onPick) {
+    const render = () => {
+      menu.innerHTML = options.map((o) => `<button data-v="${o[0]}" class="${o[0] === current ? 'on' : ''}">${o[1]}</button>`).join('');
+    };
+    render();
+    btn.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+    menu.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      current = b.dataset.v; render(); menu.hidden = true; onPick(current);
+    });
+    document.addEventListener('click', () => { menu.hidden = true; });
+  }
+
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); } catch {
+      const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); } catch {} t.remove();
+    }
+  }
+
+  /* ---------- 계정 (브라우저 localStorage 기반 데모) ---------- */
+  const users = () => load('bn_users', {});
+  const me = () => { const u = load('bn_session', null); return u && users()[u] ? { id: u, nick: users()[u].nick } : null; };
+  async function hash(pw, salt) {
+    const str = salt + ':' + pw;
+    if (window.crypto && crypto.subtle) {
+      const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+    }
+    let x = 5381; for (const c of str) x = ((x << 5) + x + c.charCodeAt(0)) >>> 0; return 'w' + x;
+  }
+  const here = () => location.pathname.split('/').pop() || 'index.html';
+  const goLogin = () => { location.href = 'login.html?next=' + encodeURIComponent(here()); };
+  function needLogin(msg) {
+    if (me()) return false;
+    toast(msg || '로그인이 필요해요'); setTimeout(goLogin, 900); return true;
+  }
+  function renderAuthBox() {
+    const box = $('#authBox'); if (!box) return;
+    const u = me();
+    box.innerHTML = u
+      ? `<span class="auth-box"><span><b>${esc(u.nick)}</b>님</span><button class="auth-link" id="logoutBtn">로그아웃</button></span>`
+      : `<a class="auth-link" href="login.html?next=${encodeURIComponent(here())}">로그인 / 회원가입</a>`;
+    const lo = $('#logoutBtn');
+    if (lo) lo.addEventListener('click', () => { localStorage.removeItem('bn_session'); toast('로그아웃했어요'); setTimeout(() => location.reload(), 500); });
+  }
+
+  function initLogin() {
+    if (me()) { location.replace('index.html'); return; }
+    let mode = 'login';
+    const next = new URLSearchParams(location.search).get('next') || 'index.html';
+    const err = (m) => { $('#authErr').textContent = m || ''; };
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+      mode = b.dataset.mode; err('');
+      document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('chip--active', x === b));
+      const su = mode === 'signup';
+      $('#a-nick-wrap').hidden = !su; $('#a-pw2-wrap').hidden = !su;
+      $('#authTitle').textContent = su ? '회원가입' : '로그인'; $('#authSubmit').textContent = su ? '가입하기' : '로그인';
+    }));
+    $('#authForm').addEventListener('submit', async (e) => {
+      e.preventDefault(); err('');
+      const id = $('#a-id').value.trim().toLowerCase(), pw = $('#a-pw').value;
+      const all = users();
+      if (mode === 'signup') {
+        const nick = $('#a-nick').value.trim() || id;
+        if (!/^[a-z0-9_]{3,20}$/.test(id)) return err('아이디는 영문 소문자/숫자/_ 3~20자예요.');
+        if (all[id]) return err('이미 사용 중인 아이디예요.');
+        if (pw.length < 4) return err('비밀번호는 4자 이상이어야 해요.');
+        if (pw !== $('#a-pw2').value) return err('비밀번호 확인이 달라요.');
+        const salt = uid();
+        all[id] = { nick, salt, hash: await hash(pw, salt) };
+        save('bn_users', all);
+      } else {
+        const u = all[id];
+        if (!u || u.hash !== (await hash(pw, u.salt))) return err('아이디 또는 비밀번호가 맞지 않아요.');
+      }
+      save('bn_session', id);
+      location.href = /^[\w.-]+\.html$/.test(next) ? next : 'index.html';
+    });
+  }
+
+  /* =====================================================
+   * 내 리스트
+   * ===================================================== */
+  const SEED_GOALS = [
+    { id: 'g1', cat: 'travel', title: '제주에서 한 달 살기', desc: '바다가 보이는 동네에서 한 달간 머물기.', status: 'doing', date: '2026-09' },
+    { id: 'g2', cat: 'growth', title: '책 12권 읽기', desc: '한 달에 한 권씩, 읽고 느낀 점 남기기.', status: 'doing', date: '2026-12' },
+    { id: 'g3', cat: 'hobby', title: '나만의 도자기 만들기', desc: '물레를 배워 매일 쓸 머그잔을 빚기.', status: 'todo', date: '2026-10' },
+    { id: 'g4', cat: 'health', title: '첫 10km 완주하기', desc: '기록보다 완주를 목표로 달리기.', status: 'done', date: '2026-04' },
+    { id: 'g5', cat: 'travel', title: '혼자 기차 여행 떠나기', desc: '가보고 싶던 소도시에서 하루 보내기.', status: 'done', date: '2026-05' },
+    { id: 'g6', cat: 'create', title: '한 해의 사진으로 책 만들기', desc: '좋아하는 순간 24장을 골라 사진집으로 엮기.', status: 'todo', date: '2026-12' },
+  ];
+  // 로그인 안 했으면 기본(더미) 목록을 읽기 전용으로, 로그인하면 내 목록(처음엔 더미로 시작)
+  const goalKey = () => 'bn_goals_' + me().id;
+  const getGoals = () => {
+    if (!me()) return SEED_GOALS.map((g) => ({ ...g }));
+    return load(goalKey(), null) || (save(goalKey(), SEED_GOALS), SEED_GOALS.map((g) => ({ ...g })));
+  };
+
+  const fmtDate = (d) => (d ? d.replace('-', '. ') : '날짜 미정');
+  const pad = (n) => String(n).padStart(2, '0');
+
+  function initHome() {
+    let goals = getGoals();
+    let filter = 'all', sort = 'created';
+    const persist = () => save(goalKey(), goals);
+
+    const loggedIn = !!me();
+    $('#notice').hidden = loggedIn;
+    $('#notice').innerHTML = '<span>지금은 기본 예시 리스트예요. 로그인하면 나만의 버킷리스트를 만들고 수정할 수 있어요.</span><a href="login.html?next=index.html">로그인 / 회원가입 →</a>';
+
+    function renderProgress() {
+      const total = goals.length, done = goals.filter((g) => g.status === 'done').length;
+      $('#pDone').textContent = pad(done);
+      $('#pTotal').textContent = '/ ' + pad(total);
+      $('#pBar').innerHTML = Array.from({ length: Math.max(total, 1) }, (_, i) =>
+        `<span class="progress-bar__seg ${i < done ? 'progress-bar__seg--done' : ''}"></span>`).join('');
+      $('#pDesc').textContent = total ? `${total}개 목표 중 ${done}개 달성` : '첫 목표를 추가해 보세요';
+      $('#pPct').textContent = (total ? Math.round((done / total) * 100) : 0) + '%';
+    }
+
+    function renderFilters() {
+      const c = (s) => goals.filter((g) => g.status === s).length;
+      const items = [['all', '전체', goals.length], ['doing', '진행 중', c('doing')], ['todo', '예정', c('todo')], ['done', '완료', c('done')]];
+      $('#filters').innerHTML = items.map(([k, n, v]) =>
+        `<button class="chip ${filter === k ? 'chip--active' : ''}" data-f="${k}">${n} ${v}</button>`).join('');
+    }
+
+    function renderGrid() {
+      const order = { doing: 0, todo: 1, done: 2 };
+      let list = goals.map((g, i) => ({ ...g, no: i + 1 })).filter((g) => filter === 'all' || g.status === filter);
+      if (sort === 'date') list.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+      if (sort === 'status') list.sort((a, b) => order[a.status] - order[b.status]);
+      $('#goalGrid').innerHTML = list.length ? list.map((g) => `
+        <article class="goal-card" data-id="${g.id}">
+          <div class="goal-card__top"><span class="badge badge--${g.cat}">${CATS[g.cat]}</span>
+            <span class="goal-card__tools">${loggedIn ? '<button class="icon-btn" data-act="edit">수정</button><button class="icon-btn icon-btn--del" data-act="del">삭제</button>' : ''}<span class="goal-card__no">${pad(g.no)}</span></span></div>
+          <div class="goal-card__text"><h3 class="goal-card__title">${esc(g.title)}</h3><p class="goal-card__desc">${esc(g.desc || '')}</p></div>
+          <div class="divider"></div>
+          <div class="goal-card__bottom"><button class="status status--${g.status}" data-act="cycle" title="클릭해서 상태 변경"><span class="status__icon">${STATUS[g.status].icon}</span><span class="status__name">${STATUS[g.status].name}</span></button><span class="goal-card__date">${fmtDate(g.date)}</span></div>
+        </article>`).join('') : '<p class="empty">표시할 목표가 없어요. 위의 “새 목표 추가”로 시작해 보세요.</p>';
+    }
+    const renderAll = () => { renderProgress(); renderFilters(); renderGrid(); };
+
+    function goalForm(g) {
+      const edit = !!g; g = g || { cat: 'travel', status: 'todo', date: '', title: '', desc: '' };
+      modal(`
+        <h3>${edit ? '목표 수정' : '새 목표 추가'}</h3>
+        <label class="field">목표<input id="f-title" maxlength="40" value="${esc(g.title)}" placeholder="예) 제주에서 한 달 살기"></label>
+        <label class="field">설명<textarea id="f-desc" rows="2" maxlength="80" placeholder="어떤 목표인지 한 줄로 적어요">${esc(g.desc)}</textarea></label>
+        <div class="row2">
+          <label class="field">카테고리<select id="f-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${g.cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="field">상태<select id="f-status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${g.status === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
+        </div>
+        <label class="field">목표 시기<input id="f-date" type="month" value="${g.date || ''}"></label>
+        <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="f-ok">${edit ? '저장' : '추가'}</button></div>`,
+      (m, close) => {
+        const submit = () => {
+          const title = $('#f-title', m).value.trim();
+          if (!title) { toast('목표를 입력해 주세요'); $('#f-title', m).focus(); return; }
+          const data = { title, desc: $('#f-desc', m).value.trim(), cat: $('#f-cat', m).value, status: $('#f-status', m).value, date: $('#f-date', m).value };
+          if (edit) goals = goals.map((x) => (x.id === g.id ? { ...x, ...data } : x));
+          else goals.push({ id: uid(), ...data });
+          persist(); renderAll(); close(); toast(edit ? '목표를 수정했어요' : '새 목표를 추가했어요');
+        };
+        $('#f-ok', m).addEventListener('click', submit);
+        $('#f-title', m).addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+      });
+    }
+
+    $('#addGoalBtn').addEventListener('click', () => { if (!needLogin('로그인하면 목표를 추가할 수 있어요')) goalForm(); });
+    $('#filters').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-f]'); if (!b) return;
+      filter = b.dataset.f; renderFilters(); renderGrid();
+    });
+    $('#goalGrid').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]'); if (!btn) return;
+      if (needLogin('로그인 후 수정할 수 있어요')) return;
+      const id = btn.closest('.goal-card').dataset.id;
+      const g = goals.find((x) => x.id === id);
+      if (btn.dataset.act === 'cycle') {
+        const next = { todo: 'doing', doing: 'done', done: 'todo' }[g.status];
+        g.status = next; persist(); renderAll(); toast(`“${g.title}” → ${STATUS[next].name}`);
+      } else if (btn.dataset.act === 'edit') goalForm(g);
+      else if (btn.dataset.act === 'del' && confirm(`“${g.title}” 목표를 삭제할까요?`)) {
+        goals = goals.filter((x) => x.id !== id); persist(); renderAll(); toast('삭제했어요');
+      }
+    });
+    const labels = { created: '등록순', date: '날짜순', status: '상태순' };
+    dropdown($('#sortBtn'), $('#sortMenu'), Object.entries(labels), sort, (v) => {
+      sort = v; $('#sortLabel').textContent = labels[v]; renderGrid();
+    });
+    renderAll();
+  }
+
+  /* =====================================================
+   * 커뮤니티
+   * ===================================================== */
+  const h = (n) => Date.now() - n * 3600e3;
+  const SEED_POSTS = [
+    { id: 'p1', author: '느린여행자', ts: h(2), cat: 'travel', tag: '#혼자여행', title: '기차로 만나는 낯선 도시', intro: '주말마다 지도를 펼쳐, 처음 듣는 이름의 역으로 떠나요.',
+      items: [{ t: '군산행 첫 기차 타기', d: 1 }, { t: '목포에서 일몰 보기', d: 0 }, { t: '안동에서 하룻밤 묵기', d: 0 }], cheers: 28, comments: [{ a: '바다집', t: '군산 근대문화거리 꼭 가보세요!' }, { a: '종이별', t: '저도 기차 여행 좋아해요 :)' }, { a: '아침러너', t: '목포 일몰 최고예요' }, { a: '하루한장', t: '응원합니다!' }] },
+    { id: 'p2', author: '종이별', ts: h(5), cat: 'create', tag: '#나의첫도전', title: '올해는 만드는 사람 되기', intro: '완벽하지 않아도, 내 손으로 만든 것들을 하나씩 남겨보려 해요.',
+      items: [{ t: '독립서점에서 제본 수업 듣기', d: 1 }, { t: '하루 한 장, 드로잉 30일', d: 1 }, { t: '친구에게 첫 소책자 선물하기', d: 0 }], cheers: 19, comments: [{ a: '느린여행자', t: '소책자 기대돼요' }, { a: '모카', t: '드로잉 30일 같이 해요!' }, { a: '바다집', t: '멋져요' }] },
+    { id: 'p3', author: '아침러너', ts: h(9), cat: 'health', tag: '#한달습관', title: '30일 아침 달리기 챌린지', intro: '거창한 기록 말고, 일단 현관문 나서는 것부터.',
+      items: [{ t: '일주일 연속 5시 기상', d: 1 }, { t: '3km 쉬지 않고 달리기', d: 1 }, { t: '러닝 크루 정모 참석하기', d: 0 }, { t: '하프마라톤 신청하기', d: 0 }], cheers: 34, comments: [{ a: '모카', t: '아침 러닝 너무 멋져요' }, { a: '종이별', t: '저도 도전해 볼게요' }] },
+    { id: 'p4', author: '모카', ts: h(26), cat: 'hobby', tag: '#나의첫도전', title: '손으로 배우는 취미 모음', intro: '화면 대신 손을 쓰는 시간을 늘려보기로 했어요.',
+      items: [{ t: '원데이 도자기 클래스 가기', d: 1 }, { t: '뜨개 목도리 완성하기', d: 0 }, { t: '직접 구운 빵 선물하기', d: 0 }], cheers: 22, comments: [{ a: '느린여행자', t: '도자기 후기 기다릴게요' }] },
+    { id: 'p5', author: '바다집', ts: h(50), cat: 'growth', tag: '#한달습관', title: '매일 15분, 외국어 습관', intro: '한 달만 꾸준히 해보면 달라질 거라 믿어요.',
+      items: [{ t: '일본어 히라가나 외우기', d: 1 }, { t: '원어민과 10분 대화하기', d: 0 }, { t: '원서 한 챕터 읽기', d: 0 }], cheers: 15, comments: [{ a: '아침러너', t: '꾸준함이 최고!' }, { a: '모카', t: '화이팅' }] },
+    { id: 'p6', author: '하루한장', ts: h(75), cat: 'travel', tag: '#혼자여행', title: '혼자서도 괜찮은 여행지', intro: '혼자라서 더 좋은 여행, 천천히 걷고 오래 머무르기.',
+      items: [{ t: '통영 골목 걸으며 사진 찍기', d: 1 }, { t: '제주 오름 일출 보기', d: 0 }, { t: '혼밥 맛집 5곳 가기', d: 1 }], cheers: 41, comments: [{ a: '종이별', t: '통영 너무 좋죠' }, { a: '바다집', t: '오름 일출 저장!' }, { a: '모카', t: '혼밥 맛집 공유해주세요' }] },
+  ];
+  const TAG_BASE = { '#나의첫도전': 21, '#혼자여행': 15, '#한달습관': 9 };
+
+  const ago = (ts) => {
+    const m = Math.max(1, Math.floor((Date.now() - ts) / 60000));
+    if (m < 60) return `${m}분 전`;
+    if (m < 60 * 24) return `${Math.floor(m / 60)}시간 전`;
+    return `${Math.floor(m / 1440)}일 전`;
+  };
+
+  function initCommunity() {
+    let posts = load('bn_posts2', null) || (save('bn_posts2', SEED_POSTS), SEED_POSTS.map((p) => ({ ...p })));
+    const user = me();
+    const isMine = (p) => !!user && p.owner === user.id;
+    let cat = 'all', sort = 'new', tag = null;
+    const persist = () => save('bn_posts2', posts);
+    const open = new Set();
+
+    const cheered = (p) => !!user && (p.cheeredBy || []).includes(user.id);
+    function renderFilters() {
+      $('#filters').innerHTML = [['all', '전체'], ...Object.entries(CATS)].map(([k, n]) =>
+        `<button class="chip ${cat === k ? 'chip--active' : ''}" data-f="${k}">${n}</button>`).join('');
+    }
+    function renderTrends() {
+      const cnt = {}; Object.keys(TAG_BASE).forEach((t) => (cnt[t] = TAG_BASE[t]));
+      posts.filter((p) => p.owner).forEach((p) => { if (p.tag) cnt[p.tag] = (cnt[p.tag] || 0) + 1; });
+      const rows = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      $('#trends').innerHTML = rows.map(([t, n], i) =>
+        `<div class="trend" data-tag="${t}"><div class="trend__left"><span class="trend__rank">${pad(i + 1)}</span><span class="trend__tag">${t}</span></div><span class="trend__count">${n}개</span></div>`).join('');
+      $('#trends').style.cssText = 'display:flex;flex-direction:column;gap:12px';
+    }
+    function renderTagbar() {
+      const bar = $('#tagbar'); bar.hidden = !tag;
+      if (tag) bar.innerHTML = `${esc(tag)} 글만 보는 중 <button data-clear>해제</button>`;
+    }
+    function renderFeed() {
+      let list = posts.filter((p) => (cat === 'all' || p.cat === cat) && (!tag || p.tag === tag));
+      list.sort(sort === 'cheer' ? (a, b) => b.cheers - a.cheers : (a, b) => b.ts - a.ts);
+      $('#feed').innerHTML = list.length ? list.map((p) => `
+        <article class="post" data-id="${p.id}">
+          <div class="post__top">
+            <div class="post__author"><span class="post__name">${esc(p.author)}</span><span class="post__time">·  ${ago(p.ts)}</span></div>
+            <span class="post__top-right">${isMine(p) ? '<button class="icon-btn" data-act="edit">수정</button><button class="icon-btn icon-btn--del" data-act="del">삭제</button>' : ''}<span class="badge badge--${p.cat}">${CATS[p.cat]}</span></span>
+          </div>
+          <div class="post__text"><h3 class="post__title">${esc(p.title)}</h3><p class="post__intro">${esc(p.intro)}</p></div>
+          <ul class="checklist">${p.items.map((it, i) => `<li class="checklist__item" style="cursor:${isMine(p) ? 'pointer' : 'default'}" data-i="${i}"><span class="checkbox ${it.d ? 'checkbox--done' : ''}">${it.d ? '✓' : ''}</span><span class="checklist__label">${esc(it.t)}</span></li>`).join('')}</ul>
+          <div class="divider"></div>
+          <div class="post__actions">
+            <div class="post__stats"><button class="post__cheer ${cheered(p) ? 'on' : ''}" data-act="cheer">${cheered(p) ? '♥' : '♡'} 응원 ${p.cheers + (p.cheeredBy || []).length}</button><button class="post__comment" data-act="comments">댓글 ${p.comments.length}</button></div>
+            <button class="btn-share" data-act="share">링크 공유  ↗</button>
+          </div>
+          <div class="comments" ${open.has(p.id) ? '' : 'hidden'}>
+            ${p.comments.map((c, i) => `<p class="comment"><b>${esc(c.a)}</b>${esc(c.t)}${user && c.u === user.id ? `<button class="x" data-cdel="${i}">삭제</button>` : ''}</p>`).join('')}
+            ${user ? '<form class="comment-form"><input placeholder="응원의 한마디를 남겨요" maxlength="80"><button>등록</button></form>' : '<p class="comment" style="color:var(--muted)">댓글은 <a href="login.html?next=community.html" style="color:var(--blue);font-weight:700">로그인</a> 후 남길 수 있어요.</p>'}
+          </div>
+        </article>`).join('') : '<p class="empty">조건에 맞는 리스트가 아직 없어요.</p>';
+    }
+    const renderAll = () => { renderFilters(); renderTrends(); renderTagbar(); renderFeed(); };
+    const setTag = (t) => { tag = t; renderTagbar(); renderFeed(); window.scrollTo({ top: $('#feed').offsetTop - 200, behavior: 'smooth' }); };
+
+    $('#filters').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-f]'); if (!b) return; cat = b.dataset.f; renderFilters(); renderFeed();
+    });
+    $('#tagbar').addEventListener('click', (e) => { if (e.target.closest('[data-clear]')) setTag(null); });
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-tag]'); if (t) setTag(tag === t.dataset.tag ? null : t.dataset.tag);
+    });
+
+    $('#feed').addEventListener('click', (e) => {
+      const el = e.target.closest('.post'); if (!el) return;
+      const p = posts.find((x) => x.id === el.dataset.id);
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      const item = e.target.closest('.checklist__item');
+      const cd = e.target.closest('[data-cdel]');
+      if (act === 'comments') { open.has(p.id) ? open.delete(p.id) : open.add(p.id); renderFeed(); }
+      else if (act === 'share') {
+        copy(location.href.split('#')[0].replace(/[^/]*$/, '') + 'community.html#' + p.id).then(() => toast('링크를 복사했어요 🔗'));
+      }
+      else if (item) { if (isMine(p)) { p.items[+item.dataset.i].d ^= 1; persist(); renderFeed(); } else toast(user ? '내가 올린 글만 체크할 수 있어요' : '로그인이 필요해요'); }
+      else if (act === 'cheer') {
+        if (needLogin('로그인하면 응원할 수 있어요')) return;
+        p.cheeredBy = p.cheeredBy || [];
+        const i = p.cheeredBy.indexOf(user.id); i < 0 ? p.cheeredBy.push(user.id) : p.cheeredBy.splice(i, 1);
+        persist(); renderFeed();
+      }
+      else if (cd) { p.comments.splice(+cd.dataset.cdel, 1); persist(); renderFeed(); }
+      else if (act === 'del') { if (confirm('이 글을 삭제할까요?')) { posts = posts.filter((x) => x.id !== p.id); persist(); renderAll(); toast('삭제했어요'); } }
+      else if (act === 'edit') editPost(p);
+    });
+    $('#feed').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const el = e.target.closest('.post'); const p = posts.find((x) => x.id === el.dataset.id);
+      const v = e.target.querySelector('input').value.trim(); if (!v) return;
+      if (!user) return; p.comments.push({ a: user.nick, u: user.id, t: v }); open.add(p.id); persist(); renderFeed(); toast('댓글을 남겼어요');
+    });
+
+    const labels = { new: '최신순', cheer: '응원순' };
+    dropdown($('#sortBtn'), $('#sortMenu'), Object.entries(labels), sort, (v) => { sort = v; $('#sortLabel').textContent = labels[v]; renderFeed(); });
+
+    /* 내 리스트 공유 */
+    function editPost(p) {
+      modal(`
+        <h3>글 수정</h3>
+        <label class="field">제목<input id="e-title" maxlength="30" value="${esc(p.title)}"></label>
+        <label class="field">소개<input id="e-intro" maxlength="60" value="${esc(p.intro)}"></label>
+        <div class="row2">
+          <label class="field">카테고리<select id="e-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${p.cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+          <label class="field">태그<select id="e-tag">${Object.keys(TAG_BASE).map((t) => `<option ${p.tag === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        </div>
+        <label class="field">목표 (한 줄에 하나, 완료는 앞에 [x])<textarea id="e-items" rows="5">${esc(p.items.map((i) => (i.d ? '[x] ' : '') + i.t).join('\n'))}</textarea></label>
+        <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="e-ok">저장</button></div>`,
+      (m, close) => {
+        $('#e-ok', m).addEventListener('click', () => {
+          const title = $('#e-title', m).value.trim();
+          const items = $('#e-items', m).value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => /^\[x\]\s*/i.test(l) ? { t: l.replace(/^\[x\]\s*/i, ''), d: 1 } : { t: l, d: 0 }).filter((i) => i.t);
+          if (!title) return toast('제목을 입력해 주세요');
+          if (!items.length) return toast('목표를 한 개 이상 적어 주세요');
+          Object.assign(p, { title, intro: $('#e-intro', m).value.trim(), cat: $('#e-cat', m).value, tag: $('#e-tag', m).value, items });
+          persist(); renderAll(); close(); toast('글을 수정했어요');
+        });
+      });
+    }
+
+    document.querySelectorAll('[data-share-open]').forEach((b) => b.addEventListener('click', () => {
+      if (needLogin('로그인하면 내 리스트를 공유할 수 있어요')) return;
+      const goals = getGoals();
+      modal(`
+        <h3>내 리스트 공유</h3>
+        <label class="field">제목<input id="s-title" maxlength="30" placeholder="예) 올해 꼭 해볼 것들"></label>
+        <label class="field">소개<input id="s-intro" maxlength="60" placeholder="한 줄 소개"></label>
+        <div class="row2">
+          <label class="field">카테고리<select id="s-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+          <label class="field">태그<select id="s-tag">${Object.keys(TAG_BASE).map((t) => `<option>${t}</option>`).join('')}</select></label>
+        </div>
+        <div class="field">공개할 목표 선택
+          <div class="pick">${goals.length ? goals.map((g) => `<label><input type="checkbox" value="${g.id}" checked> ${esc(g.title)} <span style="color:var(--muted)">· ${STATUS[g.status].name}</span></label>`).join('') : '<span style="font-weight:400">내 리스트에 목표가 없어요. 먼저 목표를 추가해 주세요.</span>'}</div>
+        </div>
+        <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="s-ok">공유하기</button></div>`,
+      (m, close) => {
+        $('#s-ok', m).addEventListener('click', () => {
+          const title = $('#s-title', m).value.trim();
+          const ids = [...m.querySelectorAll('.pick input:checked')].map((i) => i.value);
+          if (!title) { toast('제목을 입력해 주세요'); return; }
+          if (!ids.length) { toast('공유할 목표를 선택해 주세요'); return; }
+          posts.unshift({
+            id: uid(), owner: user.id, author: user.nick, ts: Date.now(), cat: $('#s-cat', m).value, tag: $('#s-tag', m).value,
+            title, intro: $('#s-intro', m).value.trim() || '나의 버킷리스트를 공유해요.',
+            items: ids.map((id) => goals.find((g) => g.id === id)).map((g) => ({ t: g.title, d: g.status === 'done' ? 1 : 0 })),
+            cheers: 0, comments: [],
+          });
+          persist(); cat = 'all'; tag = null; sort = 'new'; $('#sortLabel').textContent = '최신순';
+          renderAll(); close(); toast('내 리스트를 공유했어요 🎉');
+        });
+      });
+    }));
+
+    renderAll();
+    if (location.hash) {
+      const t = document.getElementById(location.hash.slice(1));
+      const el = $(`.post[data-id="${location.hash.slice(1)}"]`); if (el) el.scrollIntoView({ block: 'center' });
+    }
+  }
+
+  const page = document.body.dataset.page;
+  renderAuthBox();
+  if (page === 'login') initLogin();
+  if (page === 'home') initHome();
+  if (page === 'community') initCommunity();
+})();
+
+
+/* 상단 버튼이 화면 밖으로 사라지면 따라다니는 동그란 + 버튼 */
+(function () {
+  const src = document.querySelector('.nav .btn-primary');
+  if (!src || !('IntersectionObserver' in window)) return;
+  const label = (src.querySelector('span:last-child') || {}).textContent || '추가';
+  const fab = document.createElement('button');
+  fab.type = 'button';
+  fab.className = 'fab';
+  fab.textContent = '+';
+  fab.setAttribute('aria-label', label.trim());
+  fab.title = label.trim();
+  fab.hidden = true;
+  fab.addEventListener('click', () => src.click());
+  document.body.appendChild(fab);
+  new IntersectionObserver(([e]) => { fab.hidden = e.isIntersecting; }).observe(src);
+})();
