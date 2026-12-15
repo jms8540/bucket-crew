@@ -10,7 +10,7 @@
   const BOT_CONFIG = {
     name: "안내로봇",
     imageSrc: "./assets/guide-bot-fullbody.png",
-    greeting: "저를 클릭하면 MBTI 테스트를 시작해요!"
+    greeting: "나의 MBTI가 궁금하다면 테스트를 시작해 보세요!"
   };
 
   // 문항: dim = 차원, a/b = 선택지 (letter = 해당 선택지가 가리키는 유형 글자)
@@ -86,14 +86,24 @@
     root.className = "guide-bot-root";
     root.setAttribute("aria-label", BOT_CONFIG.name);
 
-    const bubble = document.createElement("div");
-    bubble.className = "guide-bot-bubble is-visible";
-    bubble.textContent = BOT_CONFIG.greeting;
+    const panel = document.createElement("div");
+    panel.className = "guide-bot-panel";
+    panel.id = "guide-bot-panel";
+    panel.innerHTML = `
+      <img class="guide-bot-panel__img" src="${BOT_CONFIG.imageSrc}" alt="">
+      <p class="guide-bot-panel__text">${BOT_CONFIG.greeting}</p>
+      <button type="button" class="guide-bot-panel__start">MBTI 테스트 시작</button>
+    `;
+    const panelImg = panel.querySelector("img");
+    panelImg.addEventListener("error", () => { panelImg.remove(); }, { once: true });
+    const startBtn = panel.querySelector(".guide-bot-panel__start");
 
     const trigger = document.createElement("button");
     trigger.type = "button";
     trigger.className = "guide-bot-trigger";
-    trigger.setAttribute("aria-label", "MBTI 테스트 시작");
+    trigger.setAttribute("aria-label", "MBTI 안내 열기");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", "guide-bot-panel");
 
     const img = document.createElement("img");
     img.className = "guide-bot-sprite";
@@ -117,7 +127,7 @@
     }, { once: true });
 
     trigger.appendChild(img);
-    root.appendChild(bubble);
+    root.appendChild(panel);
     root.appendChild(trigger);
     document.body.appendChild(root);
 
@@ -203,13 +213,12 @@
       answers = [];
       renderIntro();
       overlay.classList.add("is-open");
-      bubble.classList.remove("is-visible");
+      setPanel(false);
       closeBtn.focus();
     }
 
     function closeModal() {
       overlay.classList.remove("is-open");
-      bubble.classList.add("is-visible");
       trigger.focus();
     }
 
@@ -232,16 +241,24 @@
       else if (name === "close") closeModal();
     });
 
-    trigger.addEventListener("click", openModal);
+    function setPanel(open) {
+      panel.classList.toggle("is-open", open);
+      trigger.setAttribute("aria-expanded", String(open));
+      trigger.setAttribute("aria-label", open ? "MBTI 안내 닫기" : "MBTI 안내 열기");
+    }
+
+    trigger.addEventListener("click", () => setPanel(!panel.classList.contains("is-open")));
+    startBtn.addEventListener("click", openModal);
+    document.addEventListener("click", (e) => {
+      if (panel.classList.contains("is-open") && !root.contains(e.target)) setPanel(false);
+    });
     closeBtn.addEventListener("click", closeModal);
     overlay.addEventListener("click", (e) => { if (e.target === overlay) closeModal(); });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && overlay.classList.contains("is-open")) closeModal();
+      if (e.key !== "Escape") return;
+      if (overlay.classList.contains("is-open")) closeModal();
+      else if (panel.classList.contains("is-open")) { setPanel(false); trigger.focus(); }
     });
-
-    setTimeout(() => {
-      if (!overlay.classList.contains("is-open")) bubble.classList.remove("is-visible");
-    }, 5000);
   }
 
   if (document.readyState === "loading") {

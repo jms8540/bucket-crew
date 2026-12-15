@@ -169,8 +169,11 @@
   // 로그인 안 했으면 기본(더미) 목록을 읽기 전용으로, 로그인하면 내 목록(처음엔 더미로 시작)
   const goalKey = () => 'bn_goals_' + me().id;
   // 저장소에서 읽은 값은 믿지 않고 형식만 보정한다 (허용된 값만). 글자 수 제한은 쓰는 쪽에서 건다.
+  const GROUPS = ['여행', '성장', '모험', '건강', '문화', '자연', '창작', '음식', '취미', '기타'];
   const normGoal = (g) => ({
-    ...g, id: String(g.id ?? uid()), title: String(g.title ?? ''), desc: String(g.desc ?? ''),
+    ...g, group: GROUPS.includes(g.group) ? g.group : '',
+    todos: Array.isArray(g.todos) ? g.todos.map((t) => (typeof t === 'string' ? { t, d: 0 } : t && typeof t === 'object' && typeof t.t === 'string' ? { t: t.t, d: t.d ? 1 : 0 } : null)).filter((t) => t && t.t.trim()).slice(0, 10) : [],
+    id: String(g.id ?? uid()), title: String(g.title ?? ''), desc: String(g.desc ?? ''),
     cat: Object.hasOwn(CATS, g.cat) ? g.cat : 'travel', status: Object.hasOwn(STATUS, g.status) ? g.status : 'todo',
     date: /^\d{4}-\d{2}$/.test(g.date || '') ? g.date : '',
     budget: Number.isFinite(+g.budget) && g.budget !== '' && g.budget != null && +g.budget >= 0 ? Math.min(Math.floor(+g.budget), 1e10) : '',
@@ -185,6 +188,28 @@
   const fmtBudget = (b) => (b === '' || b == null ? '예산 미정' : '예산 ' + Number(b).toLocaleString('ko-KR') + '원');
   const fmtDate = (d) => (d ? d.replace('-', '. ') : '날짜 미정');
   const pad = (n) => String(n).padStart(2, '0');
+
+  // 로컬 서버(node server.js)의 에이전트 API 호출. 실패 이유는 화면에 보여줄 한국어 문장으로 돌려준다.
+  async function askAgent(url, payload) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 130000);
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: ctl.signal });
+      const j = await r.json().catch(() => null);
+      if (j && j.ok) return j;
+      return { ok: false, reason: (j && j.reason) || '서버 응답이 올바르지 않아요.' };
+    } catch (e) {
+      return { ok: false, reason: e.name === 'AbortError' ? '응답이 너무 오래 걸려요. 잠시 후 다시 시도해 주세요.' : '서버에 연결하지 못했어요. node server.js로 서버를 켜고 localhost:3000으로 열어 주세요.' };
+    } finally { clearTimeout(timer); }
+  }
+
+  const toTodos = (items) => items.map((t) => ({ t: String(t).replace(/^\d+\.\s*/, '').slice(0, 120), d: 0 })).slice(0, 5);
+  // 에이전트 결과·실패 이유를 화면에 보여준다 (textContent만 사용). raw는 에이전트가 낸 원문.
+  function showResult(box, msg, raw) {
+    box.textContent = ''; box.hidden = !msg; if (!msg) return;
+    const p = document.createElement('p'); p.textContent = msg; box.appendChild(p);
+    if (raw) { const pre = document.createElement('pre'); pre.textContent = raw; box.appendChild(pre); }
+  }
 
   function initHome() {
     let goals = getGoals();
@@ -213,9 +238,8 @@
       $('#pBar').setAttribute('aria-label', `전체 ${total}개 중 ${done}개 달성`);
       // 카테고리별 달성률 (목표가 있는 카테고리만)
       const tally = {};
-      goals.forEach((g) => { const t = (tally[g.cat] ||= [0, 0]); t[1]++; if (g.status === 'done') t[0]++; });
-      $('#pCats').innerHTML = Object.entries(CATS).filter(([k]) => tally[k]).map(([k, name]) => {
-        const [ok, all] = tally[k];
+      goals.forEach((g) => { const t = (tally[g.group || CATS[g.cat]] ||= [0, 0]); t[1]++; if (g.status === 'done') t[0]++; });
+      $('#pCats').innerHTML = Object.entries(tally).map(([name, [ok, all]]) => {
         return `<div class="cat-row"><span class="cat-row__name">${name}</span><span class="cat-row__bar"><span class="cat-row__fill" style="width:${Math.round((ok / all) * 100)}%"></span></span><span class="cat-row__n">${ok}/${all}</span></div>`;
       }).join('');
     }
@@ -255,9 +279,10 @@
       if (sort === 'status') list.sort((a, b) => order[a.status] - order[b.status]);
       $('#goalGrid').innerHTML = list.length ? list.map((g) => `
         <article class="goal-card goal-card--${g.status}" data-id="${esc(g.id)}">
-          <div class="goal-card__top"><span class="badge badge--${g.cat}">${CATS[g.cat]}</span>
+          <div class="goal-card__top"><span class="goal-card__badges">${g.group ? `<span class="badge badge--group">#${esc(g.group)}</span>` : `<span class="badge badge--${esc(g.cat)}">${CATS[g.cat]}</span>`}</span>
             <span class="goal-card__tools">${loggedIn ? '<button class="icon-btn" data-act="edit">수정</button><button class="icon-btn icon-btn--del" data-act="del">삭제</button>' : ''}<span class="goal-card__no">${pad(g.no)}</span></span></div>
-          <div class="goal-card__text"><h3 class="goal-card__title">${esc(g.title)}</h3><p class="goal-card__desc">${esc(g.desc || '')}</p></div>
+          <div class="goal-card__text"><h3 class="goal-card__title"><button type="button" class="goal-card__open" data-act="open" aria-haspopup="dialog">${esc(g.title)}</button></h3><p class="goal-card__desc">${esc(g.desc || '')}</p></div>
+          <div class="goal-card__check">체크리스트 ${g.todos.filter((t) => t.d).length}/${g.todos.length}</div>
           <div class="divider"></div>
           <div class="goal-card__bottom"><button class="status status--${g.status}" data-act="cycle" title="클릭해서 상태 변경"><span class="status__icon">${STATUS[g.status].icon}</span><span class="status__name">${STATUS[g.status].name}</span></button><span class="goal-card__meta"><span class="goal-card__date">${fmtDate(g.date)}</span><span class="goal-card__budget">${fmtBudget(g.budget)}</span></span></div>
         </article>`).join('') : (goals.length
@@ -274,18 +299,101 @@
         <label class="field">설명<textarea id="f-desc" rows="2" maxlength="80" placeholder="어떤 목표인지 한 줄로 적어요">${esc(g.desc)}</textarea></label>
         <label class="field">목표 시기<input id="f-date" type="month" value="${esc(g.date || '')}"></label>
         <label class="field">예산 (원)<input id="f-budget" type="number" inputmode="numeric" min="0" max="10000000000" step="1000" value="${esc(g.budget)}" placeholder="예) 500000 (비워두면 미정)"></label>
+        <div id="f-result" class="agent-result" role="alert" aria-live="polite"></div>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="f-ok">${edit ? '저장' : '추가'}</button></div>`,
       (m, close) => {
-        const submit = () => {
+        let busy = false;
+        const okBtn = $('#f-ok', m);
+        const submit = async () => {
+          if (busy) return;
           const title = $('#f-title', m).value.trim();
           if (!title) { toast('목표를 입력해 주세요'); $('#f-title', m).focus(); return; }
           const data = { title: title.slice(0, 40), desc: $('#f-desc', m).value.trim().slice(0, 80), date: $('#f-date', m).value, budget: normGoal({ budget: $('#f-budget', m).value }).budget };
-          if (edit) goals = goals.map((x) => (x.id === g.id ? { ...x, ...data } : x));
-          else goals.push({ id: uid(), cat: 'travel', status: 'todo', ...data });
-          persist(); renderAll(); close(); toast(edit ? '목표를 수정했어요' : '새 목표를 추가했어요');
+          if (edit) {
+            goals = goals.map((x) => (x.id === g.id ? { ...x, ...data } : x));
+            persist(); renderAll(); close(); toast('목표를 수정했어요');
+            return;
+          }
+          // 새 목표: 할 일 만들기(check-list)와 키워드 그룹(group-tag)을 서버 에이전트에 맡긴다.
+          // 할 일 검사에 실패하면 등록하지 않고, 그룹만 실패하면 그룹 없이 등록한다.
+          busy = true; okBtn.disabled = true; okBtn.textContent = '할 일 만드는 중…'; showResult($('#f-result', m), '');
+          const [plan, grp] = await Promise.all([askAgent('/api/check-list', data), askAgent('/api/group-tag', data)]);
+          busy = false;
+          if (!m.isConnected) return; // 기다리는 동안 창을 닫았으면 등록하지 않는다
+          if (!plan.ok) { okBtn.disabled = false; okBtn.textContent = '추가'; showResult($('#f-result', m), '검사를 통과하지 못해서 등록하지 않았어요. ' + plan.reason, plan.raw); return; }
+          goals.push({ id: uid(), cat: 'travel', status: 'todo', ...data, todos: toTodos(plan.items), group: grp.ok && GROUPS.includes(grp.tag) ? grp.tag : '' });
+          persist(); renderAll(); close(); toast(grp.ok ? '새 목표를 추가했어요' : '새 목표를 추가했어요 (그룹은 분류하지 못했어요)');
         };
         $('#f-ok', m).addEventListener('click', submit);
         $('#f-title', m).addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+      });
+    }
+
+    // 목표 상세: 체크리스트로 더 구체적으로 정리하는 모달
+    const tagTried = new Set();
+    function openDetail(id) {
+      const cur = () => goals.find((x) => x.id === id);
+      if (!cur()) return;
+      const g0 = cur();
+      modal(`
+        <h3>${esc(g0.title)}</h3>
+        <div class="detail__meta"><span class="badge badge--group" id="d-badge" ${g0.group ? '' : 'hidden'}>#${esc(g0.group || '')}</span><span>${esc(fmtDate(g0.date))}</span><span>${esc(fmtBudget(g0.budget))}</span></div>
+        ${g0.desc ? `<p class="detail__desc">${esc(g0.desc)}</p>` : ''}
+        <div class="check__head"><strong>체크리스트</strong><span id="d-count"></span></div>
+        <ul class="check__list" id="d-list"></ul>
+        ${loggedIn ? `<div class="check__add"><input id="d-new" maxlength="120" placeholder="할 일을 직접 추가해요" aria-label="할 일 추가"><button class="btn-ghost" id="d-add">추가</button></div>` : '<p class="detail__desc">로그인하면 체크리스트를 수정할 수 있어요.</p>'}
+        <div id="d-result" class="agent-result" role="alert" aria-live="polite" hidden></div>
+        <div class="modal__btns">${loggedIn ? '<button class="btn-ghost" id="d-regen">할 일 다시 만들기</button>' : ''}<button class="btn-solid" data-close>닫기</button></div>`,
+      (m) => {
+        const list = $('#d-list', m), result = $('#d-result', m);
+        const draw = () => {
+          const g = cur(); if (!g) return;
+          list.innerHTML = g.todos.length ? g.todos.map((t, i) => `<li class="check__item"><label class="check__row"><input type="checkbox" data-i="${i}" ${t.d ? 'checked' : ''} ${loggedIn ? '' : 'disabled'}><span class="${t.d ? 'is-done' : ''}">${esc(t.t)}</span></label>${loggedIn ? `<button class="check__del" data-del="${i}" aria-label="${esc(t.t)} 삭제">삭제</button>` : ''}</li>`).join('')
+            : '<li class="check__empty">아직 할 일이 없어요. “할 일 다시 만들기”로 만들어 보세요.</li>';
+          $('#d-count', m).textContent = `${g.todos.filter((t) => t.d).length}/${g.todos.length}`;
+        };
+        const save = () => { persist(); renderAll(); draw(); };
+        draw();
+        list.addEventListener('change', (e) => {
+          const c = e.target.closest('input[data-i]'); if (!c || !loggedIn) return;
+          const t = cur().todos[Number(c.dataset.i)]; if (t) { t.d = c.checked ? 1 : 0; save(); }
+        });
+        list.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-del]'); if (!b || !loggedIn) return;
+          cur().todos.splice(Number(b.dataset.del), 1); save();
+        });
+        const add = () => {
+          const inp = $('#d-new', m); if (!inp) return;
+          const v = inp.value.trim().slice(0, 120); const g = cur();
+          if (!v) return;
+          if (g.todos.length >= 10) { toast('할 일은 10개까지 담을 수 있어요'); return; }
+          g.todos.push({ t: v, d: 0 }); inp.value = ''; save();
+        };
+        if (loggedIn) {
+          $('#d-add', m).addEventListener('click', add);
+          $('#d-new', m).addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+          const regen = $('#d-regen', m);
+          regen.addEventListener('click', async () => {
+            const g = cur();
+            if (g.todos.length && !confirm('지금 체크리스트를 지우고 새로 만들까요?')) return;
+            const data = { title: g.title, desc: g.desc, date: g.date, budget: g.budget };
+            regen.disabled = true; regen.textContent = '만드는 중…'; showResult(result, '');
+            const plan = await askAgent('/api/check-list', data);
+            regen.disabled = false; regen.textContent = '할 일 다시 만들기';
+            if (!m.isConnected) return;
+            if (!plan.ok) { showResult(result, '검사를 통과하지 못해서 기존 체크리스트를 그대로 뒀어요. ' + plan.reason, plan.raw); return; }
+            cur().todos = toTodos(plan.items); save(); toast('체크리스트를 새로 만들었어요');
+          });
+          // 카테고리가 없는 목표는 열 때 한 번만 자동 분류한다 (실패해도 조용히 넘어감)
+          if (!g0.group && !tagTried.has(id)) {
+            tagTried.add(id);
+            askAgent('/api/group-tag', { title: g0.title, desc: g0.desc, date: g0.date, budget: g0.budget }).then((r) => {
+              const g = cur(); if (!g || !r.ok || !GROUPS.includes(r.tag)) return;
+              g.group = r.tag; persist(); renderAll();
+              const b = $('#d-badge', m); if (b) { b.textContent = '#' + r.tag; b.hidden = false; }
+            });
+          }
+        }
       });
     }
 
@@ -297,9 +405,11 @@
     $('#goalGrid').addEventListener('click', (e) => {
       if (e.target.closest('[data-empty-add]')) { $('#addGoalBtn').click(); return; }
       if (e.target.closest('[data-empty-reset]')) { filter = 'all'; renderFilters(); renderGrid(); return; }
-      const btn = e.target.closest('[data-act]'); if (!btn) return;
-      if (needLogin('로그인 후 수정할 수 있어요')) return;
+      const btn = e.target.closest('[data-act]');
+      if (!btn) { const card = e.target.closest('.goal-card'); if (card) openDetail(card.dataset.id); return; }
       const id = btn.closest('.goal-card').dataset.id;
+      if (btn.dataset.act === 'open') { openDetail(id); return; }
+      if (needLogin('로그인 후 수정할 수 있어요')) return;
       const g = goals.find((x) => x.id === id);
       if (btn.dataset.act === 'cycle') {
         const next = { todo: 'doing', doing: 'done', done: 'todo' }[g.status];
