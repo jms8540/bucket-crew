@@ -173,6 +173,7 @@
     ...g, id: String(g.id ?? uid()), title: String(g.title ?? ''), desc: String(g.desc ?? ''),
     cat: Object.hasOwn(CATS, g.cat) ? g.cat : 'travel', status: Object.hasOwn(STATUS, g.status) ? g.status : 'todo',
     date: /^\d{4}-\d{2}$/.test(g.date || '') ? g.date : '',
+    budget: Number.isFinite(+g.budget) && g.budget !== '' && g.budget != null && +g.budget >= 0 ? Math.min(Math.floor(+g.budget), 1e10) : '',
   });
   const getGoals = () => {
     if (!me()) return SEED_GOALS.map((g) => ({ ...g }));
@@ -181,6 +182,7 @@
     return list.filter((g) => g && typeof g === 'object').map(normGoal);
   };
 
+  const fmtBudget = (b) => (b === '' || b == null ? '예산 미정' : '예산 ' + Number(b).toLocaleString('ko-KR') + '원');
   const fmtDate = (d) => (d ? d.replace('-', '. ') : '날짜 미정');
   const pad = (n) => String(n).padStart(2, '0');
 
@@ -192,6 +194,13 @@
     const loggedIn = !!me();
     $('#notice').hidden = loggedIn;
     $('#notice').innerHTML = '<span>지금은 기본 예시 리스트예요. 로그인하면 나만의 버킷리스트를 만들고 수정할 수 있어요.</span><a href="login.html?next=index.html">로그인 / 회원가입 →</a>';
+
+    // 달성 현황 카드: 점을 눌러 직접 넘겨요
+    $('#pDots').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-i]'); if (!b) return;
+      document.querySelector('.pslides__track').style.setProperty('--i', b.dataset.i);
+      $('#pDots').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    });
 
     function renderProgress() {
       const total = goals.length, done = goals.filter((g) => g.status === 'done').length;
@@ -250,7 +259,7 @@
             <span class="goal-card__tools">${loggedIn ? '<button class="icon-btn" data-act="edit">수정</button><button class="icon-btn icon-btn--del" data-act="del">삭제</button>' : ''}<span class="goal-card__no">${pad(g.no)}</span></span></div>
           <div class="goal-card__text"><h3 class="goal-card__title">${esc(g.title)}</h3><p class="goal-card__desc">${esc(g.desc || '')}</p></div>
           <div class="divider"></div>
-          <div class="goal-card__bottom"><button class="status status--${g.status}" data-act="cycle" title="클릭해서 상태 변경"><span class="status__icon">${STATUS[g.status].icon}</span><span class="status__name">${STATUS[g.status].name}</span></button><span class="goal-card__date">${fmtDate(g.date)}</span></div>
+          <div class="goal-card__bottom"><button class="status status--${g.status}" data-act="cycle" title="클릭해서 상태 변경"><span class="status__icon">${STATUS[g.status].icon}</span><span class="status__name">${STATUS[g.status].name}</span></button><span class="goal-card__meta"><span class="goal-card__date">${fmtDate(g.date)}</span><span class="goal-card__budget">${fmtBudget(g.budget)}</span></span></div>
         </article>`).join('') : (goals.length
         ? '<div class="empty"><h3 class="empty__title">이 상태의 목표가 없어요</h3><p class="empty__desc">다른 필터를 보거나 새 목표를 추가해 보세요.</p><button class="btn-primary" data-empty-reset>전체 보기</button></div>'
         : '<div class="empty"><h3 class="empty__title">아직 목표가 없어요</h3><p class="empty__desc">하고 싶은 일을 하나만 적어도 시작이에요.</p><button class="btn-primary" data-empty-add>첫 목표 추가</button></div>');
@@ -258,24 +267,21 @@
     const renderAll = () => { renderProgress(); renderFilters(); renderGrid(); };
 
     function goalForm(g) {
-      const edit = !!g; g = g || { cat: 'travel', status: 'todo', date: '', title: '', desc: '' };
+      const edit = !!g; g = g || { cat: 'travel', status: 'todo', date: '', budget: '', title: '', desc: '' };
       modal(`
         <h3>${edit ? '목표 수정' : '새 목표 추가'}</h3>
         <label class="field">목표<input id="f-title" maxlength="40" value="${esc(g.title)}" placeholder="예) 제주에서 한 달 살기"></label>
         <label class="field">설명<textarea id="f-desc" rows="2" maxlength="80" placeholder="어떤 목표인지 한 줄로 적어요">${esc(g.desc)}</textarea></label>
-        <div class="row2">
-          <label class="field">카테고리<select id="f-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${g.cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-          <label class="field">상태<select id="f-status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${g.status === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
-        </div>
         <label class="field">목표 시기<input id="f-date" type="month" value="${esc(g.date || '')}"></label>
+        <label class="field">예산 (원)<input id="f-budget" type="number" inputmode="numeric" min="0" max="10000000000" step="1000" value="${esc(g.budget)}" placeholder="예) 500000 (비워두면 미정)"></label>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="f-ok">${edit ? '저장' : '추가'}</button></div>`,
       (m, close) => {
         const submit = () => {
           const title = $('#f-title', m).value.trim();
           if (!title) { toast('목표를 입력해 주세요'); $('#f-title', m).focus(); return; }
-          const data = { title: title.slice(0, 40), desc: $('#f-desc', m).value.trim().slice(0, 80), cat: $('#f-cat', m).value, status: $('#f-status', m).value, date: $('#f-date', m).value };
+          const data = { title: title.slice(0, 40), desc: $('#f-desc', m).value.trim().slice(0, 80), date: $('#f-date', m).value, budget: normGoal({ budget: $('#f-budget', m).value }).budget };
           if (edit) goals = goals.map((x) => (x.id === g.id ? { ...x, ...data } : x));
-          else goals.push({ id: uid(), ...data });
+          else goals.push({ id: uid(), cat: 'travel', status: 'todo', ...data });
           persist(); renderAll(); close(); toast(edit ? '목표를 수정했어요' : '새 목표를 추가했어요');
         };
         $('#f-ok', m).addEventListener('click', submit);

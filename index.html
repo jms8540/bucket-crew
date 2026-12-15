@@ -58,16 +58,25 @@
           <span class="progress-card__label">나의 달성 현황</span>
           <span class="progress-card__year">2026</span>
         </div>
-        <div class="progress-card__count">
-          <span class="progress-card__done" id="pDone">02</span>
-          <span class="progress-card__total" id="pTotal">/ 06</span>
+        <div class="pslides">
+          <div class="pslides__track">
+            <div class="pslide">
+              <div class="progress-card__count">
+                <span class="progress-card__done" id="pDone">02</span>
+                <span class="progress-card__total" id="pTotal">/ 06</span>
+              </div>
+              <div class="progress-bar" id="pBar" role="img" aria-label="달성 현황"></div>
+              <div class="progress-card__foot">
+                <span class="progress-card__desc" id="pDesc"></span>
+                <span class="progress-card__pct" id="pPct"></span>
+              </div>
+            </div>
+            <div class="pslide pslide--cats">
+              <div class="cat-rows" id="pCats" aria-label="카테고리별 달성"></div>
+            </div>
+          </div>
         </div>
-        <div class="progress-bar" id="pBar" role="img" aria-label="달성 현황"></div>
-        <div class="progress-card__foot">
-          <span class="progress-card__desc" id="pDesc"></span>
-          <span class="progress-card__pct" id="pPct"></span>
-        </div>
-        <div class="cat-rows" id="pCats" aria-label="카테고리별 달성"></div>
+        <div class="pdots" id="pDots"><button type="button" data-i="0" aria-pressed="true" aria-label="달성 숫자 보기"></button><button type="button" data-i="1" aria-pressed="false" aria-label="카테고리별 달성 보기"></button></div>
       </aside>
     </div>
   </section>
