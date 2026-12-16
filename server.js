@@ -221,6 +221,71 @@ function handleTag(req, res) {
   });
 }
 
+/* ---------- 안전 검사 (safety-filter 에이전트) ---------- */
+// 목표·크루·공유글을 올리기 전에 위험/부적절한 내용인지 판정한다. 판정을 읽지 못하면 통과시키지 않는다(fail closed).
+const SAFE_AGENT = 'safety-filter';
+const SAFE_AGENT_FILE = path.join(ROOT, '.claude', 'agents', 'safety-filter.md');
+const SAFE_KINDS = { goal: '목표', crew: '크루', post: '공유글', todo: '할 일', comment: '댓글', nick: '닉네임' };
+const SAFE_CATS = ['법적·신변 안전', '성윤리·인권', '금융 사기·사행성', '자해·생명 위협', '커뮤니티 악용'];
+
+function buildSafetyPrompt(input) {
+  if (!input || typeof input !== 'object') return { error: '요청 형식이 잘못됐어요.' };
+  const clean = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+  if (!Object.hasOwn(SAFE_KINDS, input.kind)) return { error: '검사 종류가 잘못됐어요.' };
+  const title = clean(input.title);
+  const desc = clean(input.desc);
+  const items = Array.isArray(input.items) ? input.items.slice(0, 20).map(clean).filter(Boolean) : [];
+  if (!title) return { error: '제목을 입력해 주세요.' };
+  if (title.length > 120 || desc.length > 100 || items.some((t) => t.length > 40)) return { error: '입력이 너무 길어요.' };
+  return { prompt: `구분: ${SAFE_KINDS[input.kind]}\n제목: ${title}\n설명: ${desc || '없음'}\n추가 항목: ${items.length ? items.join(' / ') : '없음'}\n` };
+}
+
+function judgeSafety(text) {
+  const first = text.split(/\r?\n/).map((s) => s.trim()).find((s) => s.length > 0) || '';
+  if (first === '통과') return { ok: true, safe: true };
+  const m = first.match(/^차단\s*[:：]\s*(.+)$/);
+  if (m) {
+    const cat = SAFE_CATS.find((c) => m[1].includes(c));
+    if (cat) return { ok: true, safe: false, category: cat };
+  }
+  return { ok: false, reason: `안전 검사 결과를 읽지 못했어요 (${first.slice(0, 40) || '응답 없음'}).` };
+}
+
+function handleSafety(req, res) {
+  const type = String(req.headers['content-type'] || '').split(';')[0].trim();
+  if (type !== 'application/json') return sendJson(res, 415, { ok: false, reason: '잘못된 요청이에요.' });
+
+  let body = '';
+  let tooBig = false;
+  req.setEncoding('utf8');
+  req.on('data', (chunk) => {
+    if (tooBig) return;
+    body += chunk;
+    if (body.length > MAX_BODY) {
+      tooBig = true;
+      sendJson(res, 413, { ok: false, reason: '요청이 너무 커요.' });
+    }
+  });
+  req.on('end', async () => {
+    if (tooBig) return;
+    let input;
+    try { input = JSON.parse(body); } catch { return sendJson(res, 400, { ok: false, reason: '요청 형식이 잘못됐어요.' }); }
+
+    const built = buildSafetyPrompt(input);
+    if (built.error) return sendJson(res, 400, { ok: false, reason: built.error });
+    if (!fs.existsSync(SAFE_AGENT_FILE)) {
+      return sendJson(res, 500, { ok: false, reason: '에이전트 파일(.claude/agents/safety-filter.md)을 찾지 못했어요.' });
+    }
+
+    const result = await runAgent(SAFE_AGENT, built.prompt);
+    if (result.error) return sendJson(res, 502, { ok: false, reason: result.error });
+
+    const verdict = judgeSafety(result.out);
+    if (!verdict.ok) return sendJson(res, 422, { ok: false, reason: verdict.reason });
+    return sendJson(res, 200, verdict);
+  });
+}
+
 /* ---------- 서버 ---------- */
 const server = http.createServer((req, res) => {
   let pathname;
@@ -228,6 +293,7 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'POST' && pathname === '/api/check-list') return handleCheck(req, res);
   if (req.method === 'POST' && pathname === '/api/group-tag') return handleTag(req, res);
+  if (req.method === 'POST' && pathname === '/api/safety-filter') return handleSafety(req, res);
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain; charset=utf-8', 'Method Not Allowed');
   return serveStatic(res, pathname);
 });

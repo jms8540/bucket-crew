@@ -132,6 +132,8 @@
       const all = users();
       if (mode === 'signup') {
         const nick = $('#a-nick').value.trim() || id;
+        const safe = await safetyCheck('nick', nick.slice(0, 12), '', [], '가입하지 않았어요');
+        if (!safe.ok) return err(safe.msg);
         if (id === ADMIN.id) return err('사용할 수 없는 아이디예요.');
         if (!/^[a-z0-9_]{3,20}$/.test(id)) return err('아이디는 영문 소문자/숫자/_ 3~20자예요.');
         if (all[id]) return err('이미 사용 중인 아이디예요.');
@@ -209,6 +211,14 @@
     box.textContent = ''; box.hidden = !msg; if (!msg) return;
     const p = document.createElement('p'); p.textContent = msg; box.appendChild(p);
     if (raw) { const pre = document.createElement('pre'); pre.textContent = raw; box.appendChild(pre); }
+  }
+
+  // 안전 검사(safety-filter 에이전트). 차단되거나 검사를 못 하면 ok:false와 화면에 보여줄 문장을 돌려준다.
+  async function safetyCheck(kind, title, desc, items, did = '등록하지 않았어요') {
+    const r = await askAgent('/api/safety-filter', { kind, title, desc: desc || '', items: items || [] });
+    if (!r.ok) return { ok: false, msg: '안전 검사를 하지 못해서 ' + did + '. ' + r.reason };
+    if (!r.safe) return { ok: false, msg: `“${r.category}” 기준에 맞지 않는 내용이라 ${did}. 내용을 바꿔서 다시 시도해 주세요.` };
+    return { ok: true };
   }
 
   function initHome() {
@@ -299,7 +309,7 @@
         <label class="field">설명<textarea id="f-desc" rows="2" maxlength="80" placeholder="어떤 목표인지 한 줄로 적어요">${esc(g.desc)}</textarea></label>
         <label class="field">목표 시기<input id="f-date" type="month" value="${esc(g.date || '')}"></label>
         <label class="field">예산 (원)<input id="f-budget" type="number" inputmode="numeric" min="0" max="10000000000" step="1000" value="${esc(g.budget)}" placeholder="예) 500000 (비워두면 미정)"></label>
-        <div id="f-result" class="agent-result" role="alert" aria-live="polite"></div>
+        <div id="f-result" class="agent-result" role="alert" aria-live="polite" hidden></div>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="f-ok">${edit ? '저장' : '추가'}</button></div>`,
       (m, close) => {
         let busy = false;
@@ -309,14 +319,20 @@
           const title = $('#f-title', m).value.trim();
           if (!title) { toast('목표를 입력해 주세요'); $('#f-title', m).focus(); return; }
           const data = { title: title.slice(0, 40), desc: $('#f-desc', m).value.trim().slice(0, 80), date: $('#f-date', m).value, budget: normGoal({ budget: $('#f-budget', m).value }).budget };
+          // 먼저 안전 검사(safety-filter). 차단되거나 검사를 못 하면 저장하지 않는다.
+          busy = true; okBtn.disabled = true; okBtn.textContent = '내용 확인 중…'; showResult($('#f-result', m), '');
+          const safe = await safetyCheck('goal', data.title, data.desc);
+          if (!m.isConnected) return;
+          if (!safe.ok) { busy = false; okBtn.disabled = false; okBtn.textContent = edit ? '저장' : '추가'; showResult($('#f-result', m), safe.msg); return; }
           if (edit) {
+            busy = false;
             goals = goals.map((x) => (x.id === g.id ? { ...x, ...data } : x));
             persist(); renderAll(); close(); toast('목표를 수정했어요');
             return;
           }
           // 새 목표: 할 일 만들기(check-list)와 키워드 그룹(group-tag)을 서버 에이전트에 맡긴다.
           // 할 일 검사에 실패하면 등록하지 않고, 그룹만 실패하면 그룹 없이 등록한다.
-          busy = true; okBtn.disabled = true; okBtn.textContent = '할 일 만드는 중…'; showResult($('#f-result', m), '');
+          okBtn.textContent = '할 일 만드는 중…';
           const [plan, grp] = await Promise.all([askAgent('/api/check-list', data), askAgent('/api/group-tag', data)]);
           busy = false;
           if (!m.isConnected) return; // 기다리는 동안 창을 닫았으면 등록하지 않는다
@@ -362,12 +378,20 @@
           const b = e.target.closest('[data-del]'); if (!b || !loggedIn) return;
           cur().todos.splice(Number(b.dataset.del), 1); save();
         });
-        const add = () => {
-          const inp = $('#d-new', m); if (!inp) return;
+        let adding = false;
+        const add = async () => {
+          const inp = $('#d-new', m); if (!inp || adding) return;
           const v = inp.value.trim().slice(0, 120); const g = cur();
           if (!v) return;
           if (g.todos.length >= 10) { toast('할 일은 10개까지 담을 수 있어요'); return; }
-          g.todos.push({ t: v, d: 0 }); inp.value = ''; save();
+          adding = true; inp.disabled = true;
+          const safe = await safetyCheck('todo', v, '', [], '추가하지 않았어요');
+          adding = false; inp.disabled = false;
+          if (!m.isConnected) return;
+          if (!safe.ok) { showResult(result, safe.msg); return; }
+          showResult(result, '');
+          const g2 = cur(); if (!g2 || g2.todos.length >= 10) return;
+          g2.todos.push({ t: v, d: 0 }); inp.value = ''; save(); inp.focus();
         };
         if (loggedIn) {
           $('#d-add', m).addEventListener('click', add);
@@ -565,13 +589,22 @@
           <label class="field">모집 인원 (나 포함)<select id="cr-max">${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n}명</option>`).join('')}</select></label>
         </div>
         <label class="field">목표 시기<input id="cr-date" type="month"></label>
+        <div id="cr-result" class="agent-result" role="alert" aria-live="polite" hidden></div>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="cr-ok">만들기</button></div>`,
       (m, close) => {
-        $('#cr-ok', m).addEventListener('click', () => {
+        let busy = false;
+        $('#cr-ok', m).addEventListener('click', async () => {
+          if (busy) return;
           const title = $('#cr-title', m).value.trim();
           if (!title) { toast('함께 이룰 목표를 입력해 주세요'); $('#cr-title', m).focus(); return; }
+          const okBtn = $('#cr-ok', m), desc = $('#cr-desc', m).value.trim().slice(0, 100);
+          busy = true; okBtn.disabled = true; okBtn.textContent = '내용 확인 중…'; showResult($('#cr-result', m), '');
+          const safe = await safetyCheck('crew', title.slice(0, 30), desc);
+          busy = false;
+          if (!m.isConnected) return;
+          if (!safe.ok) { okBtn.disabled = false; okBtn.textContent = '만들기'; showResult($('#cr-result', m), safe.msg); return; }
           crews.unshift(normCrew({
-            id: uid(), owner: user.id, title: title.slice(0, 30), desc: $('#cr-desc', m).value.trim().slice(0, 100), cat: $('#cr-cat', m).value,
+            id: uid(), owner: user.id, title: title.slice(0, 30), desc, cat: $('#cr-cat', m).value,
             date: $('#cr-date', m).value, max: Number($('#cr-max', m).value), members: [{ u: user.id, nick: user.nick }], ts: Date.now(), closed: false,
           }));
           persist(); only = 'all'; render(); close(); toast('크루 모집을 시작했어요 🎉');
@@ -798,9 +831,16 @@
           <label class="field">내용<input id="ce-t" maxlength="80" value="${esc(c.t)}"></label>
           <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="ce-ok">저장</button></div>`,
           (m, close) => {
-            const save = () => {
+            let checking = false;
+            const save = async () => {
+              if (checking) return;
               const v = m.querySelector('#ce-t').value.trim().slice(0, 80); if (!v) return;
               if (v === c.t) { close(); return; }
+              checking = true;
+              const safe = await safetyCheck('comment', v, '', [], '수정하지 않았어요');
+              checking = false;
+              if (!m.isConnected) return;
+              if (!safe.ok) { toast(safe.msg); return; }
               confirmBox('댓글을 이렇게 수정할까요?', () => {
                 c.t = v; persist(); close(); renderFeed(); toast('댓글을 수정했어요');
               }, '수정');
@@ -812,11 +852,16 @@
       else if (act === 'del') { if (confirm('이 글을 삭제할까요?')) { posts = posts.filter((x) => x.id !== p.id); persist(); renderAll(); toast('삭제했어요'); } }
       else if (act === 'edit') editPost(p);
     });
-    $('#feed').addEventListener('submit', (e) => {
+    $('#feed').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const el = e.target.closest('.post'); const p = posts.find((x) => x.id === el.dataset.id);
-      const v = e.target.querySelector('input').value.trim().slice(0, 80); if (!v) return;
-      if (!user) return;
+      const form = e.target;
+      const el = form.closest('.post'); const p = posts.find((x) => x.id === el.dataset.id);
+      const v = form.querySelector('input').value.trim().slice(0, 80); if (!v) return;
+      if (!user || form.dataset.busy) return;
+      form.dataset.busy = '1';
+      const safe = await safetyCheck('comment', v, '', [], '등록하지 않았어요');
+      delete form.dataset.busy;
+      if (!safe.ok) { toast(safe.msg); return; }
       confirmBox('댓글을 등록할까요?', () => {
         p.comments.push({ a: user.nick, u: user.id, t: v }); open.add(p.id); persist(); renderFeed(); toast('댓글을 남겼어요');
       }, '등록');
@@ -836,13 +881,22 @@
           <label class="field">태그<select id="e-tag">${Object.keys(TAG_BASE).map((t) => `<option ${p.tag === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         </div>
         <label class="field">목표 (한 줄에 하나, 완료는 앞에 [x])<textarea id="e-items" rows="5">${esc(p.items.map((i) => (i.d ? '[x] ' : '') + i.t).join('\n'))}</textarea></label>
+        <div id="e-result" class="agent-result" role="alert" aria-live="polite" hidden></div>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="e-ok">저장</button></div>`,
       (m, close) => {
-        $('#e-ok', m).addEventListener('click', () => {
+        let busy = false;
+        $('#e-ok', m).addEventListener('click', async () => {
+          if (busy) return;
           const title = $('#e-title', m).value.trim();
           const items = $('#e-items', m).value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => /^\[x\]\s*/i.test(l) ? { t: l.replace(/^\[x\]\s*/i, '').slice(0, 40), d: 1 } : { t: l.slice(0, 40), d: 0 }).filter((i) => i.t).slice(0, 20);
           if (!title) return toast('제목을 입력해 주세요');
           if (!items.length) return toast('목표를 한 개 이상 적어 주세요');
+          const okBtn = $('#e-ok', m);
+          busy = true; okBtn.disabled = true; okBtn.textContent = '내용 확인 중…'; showResult($('#e-result', m), '');
+          const safe = await safetyCheck('post', title.slice(0, 30), $('#e-intro', m).value.trim().slice(0, 60), items.map((i) => i.t));
+          busy = false;
+          if (!m.isConnected) return;
+          if (!safe.ok) { okBtn.disabled = false; okBtn.textContent = '저장'; showResult($('#e-result', m), safe.msg); return; }
           Object.assign(p, { title: title.slice(0, 30), intro: $('#e-intro', m).value.trim().slice(0, 60), cat: $('#e-cat', m).value, tag: $('#e-tag', m).value, items });
           persist(); renderAll(); close(); toast('글을 수정했어요');
         });
@@ -863,13 +917,23 @@
         <div class="field">공개할 목표 선택
           <div class="pick">${goals.length ? goals.map((g) => `<label><input type="checkbox" value="${esc(g.id)}" checked> ${esc(g.title)} <span style="color:var(--muted)">· ${STATUS[g.status].name}</span></label>`).join('') : '<span style="font-weight:400">내 리스트에 목표가 없어요. 먼저 목표를 추가해 주세요.</span>'}</div>
         </div>
+        <div id="s-result" class="agent-result" role="alert" aria-live="polite" hidden></div>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="s-ok">공유하기</button></div>`,
       (m, close) => {
-        $('#s-ok', m).addEventListener('click', () => {
+        let busy = false;
+        $('#s-ok', m).addEventListener('click', async () => {
+          if (busy) return;
           const title = $('#s-title', m).value.trim();
           const ids = [...m.querySelectorAll('.pick input:checked')].map((i) => i.value);
           if (!title) { toast('제목을 입력해 주세요'); return; }
           if (!ids.length) { toast('공유할 목표를 선택해 주세요'); return; }
+          const okBtn = $('#s-ok', m);
+          const titles = ids.map((id) => goals.find((g) => g.id === id)).filter(Boolean).map((g) => g.title);
+          busy = true; okBtn.disabled = true; okBtn.textContent = '내용 확인 중…'; showResult($('#s-result', m), '');
+          const safe = await safetyCheck('post', title.slice(0, 30), $('#s-intro', m).value.trim().slice(0, 60), titles);
+          busy = false;
+          if (!m.isConnected) return;
+          if (!safe.ok) { okBtn.disabled = false; okBtn.textContent = '공유하기'; showResult($('#s-result', m), safe.msg); return; }
           posts.unshift({
             id: uid(), owner: user.id, author: user.nick, ts: Date.now(), cat: $('#s-cat', m).value, tag: $('#s-tag', m).value,
             title: title.slice(0, 30), intro: $('#s-intro', m).value.trim().slice(0, 60) || '나의 버킷리스트를 공유해요.',
