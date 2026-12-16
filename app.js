@@ -181,7 +181,7 @@
     budget: Number.isFinite(+g.budget) && g.budget !== '' && g.budget != null && +g.budget >= 0 ? Math.min(Math.floor(+g.budget), 1e10) : '',
   });
   const getGoals = () => {
-    if (!me()) return SEED_GOALS.map((g) => ({ ...g }));
+    if (!me()) return SEED_GOALS.map((g) => normGoal({ ...g }));
     const raw = load(goalKey(), null);
     const list = Array.isArray(raw) ? raw : (save(goalKey(), SEED_GOALS), SEED_GOALS);
     return list.filter((g) => g && typeof g === 'object').map(normGoal);
@@ -190,6 +190,52 @@
   const fmtBudget = (b) => (b === '' || b == null ? '예산 미정' : '예산 ' + Number(b).toLocaleString('ko-KR') + '원');
   const fmtDate = (d) => (d ? d.replace('-', '. ') : '날짜 미정');
   const pad = (n) => String(n).padStart(2, '0');
+
+  // 월 선택기: 브라우저 기본 <input type="month"> 대신 연도 넘기기 + 12개월 버튼.
+  // 값은 숨은 input(#id)에 'YYYY-MM' (미정이면 '')로 들어가서 기존처럼 .value로 읽는다.
+  const monthPickerHTML = (id, value) => `
+    <div class="mp" data-mp>
+      <input type="hidden" id="${esc(id)}" value="${esc(/^\d{4}-(0[1-9]|1[0-2])$/.test(value || '') ? value : '')}">
+      <button type="button" class="mp__btn" aria-haspopup="true" aria-expanded="false"><span class="mp__label"></span><span class="mp__caret" aria-hidden="true">▾</span></button>
+      <div class="mp__panel" hidden>
+        <div class="mp__year">
+          <button type="button" class="mp__nav" data-y="-1" aria-label="이전 해">‹</button>
+          <strong class="mp__ytxt" aria-live="polite"></strong>
+          <button type="button" class="mp__nav" data-y="1" aria-label="다음 해">›</button>
+        </div>
+        <div class="mp__grid"></div>
+        <button type="button" class="mp__clear">미정으로 두기</button>
+      </div>
+    </div>`;
+
+  function initMonthPicker(root) {
+    const mp = root.querySelector('[data-mp]'); if (!mp) return;
+    const input = mp.querySelector('input'), btn = mp.querySelector('.mp__btn'), panel = mp.querySelector('.mp__panel');
+    const grid = mp.querySelector('.mp__grid'), ytxt = mp.querySelector('.mp__ytxt'), label = mp.querySelector('.mp__label');
+    const now = new Date(), nowKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+    let year = Number((input.value || nowKey).slice(0, 4));
+    const clamp = (y) => Math.min(2100, Math.max(2000, y));
+    const draw = () => {
+      label.textContent = input.value ? `${input.value.slice(0, 4)}년 ${Number(input.value.slice(5))}월` : '미정 (선택 안 함)';
+      label.classList.toggle('mp__label--empty', !input.value);
+      ytxt.textContent = `${year}년`;
+      grid.innerHTML = Array.from({ length: 12 }, (_, i) => {
+        const key = `${year}-${pad(i + 1)}`;
+        return `<button type="button" class="mp__m" data-k="${key}" aria-pressed="${key === input.value}" ${key === nowKey ? 'aria-current="date"' : ''}>${i + 1}월</button>`;
+      }).join('');
+    };
+    const setOpen = (open) => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); };
+    btn.addEventListener('click', () => { if (panel.hidden) { year = Number((input.value || nowKey).slice(0, 4)); draw(); } setOpen(panel.hidden); });
+    mp.querySelectorAll('.mp__nav').forEach((b) => b.addEventListener('click', () => { year = clamp(year + Number(b.dataset.y)); draw(); }));
+    grid.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      input.value = b.dataset.k; draw(); setOpen(false); btn.focus();
+    });
+    mp.querySelector('.mp__clear').addEventListener('click', () => { input.value = ''; draw(); setOpen(false); btn.focus(); });
+    // Esc는 열린 선택기만 닫고, 모달까지 닫히지 않게 한다
+    mp.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { e.stopPropagation(); setOpen(false); btn.focus(); } });
+    draw();
+  }
 
   // 로컬 서버(node server.js)의 에이전트 API 호출. 실패 이유는 화면에 보여줄 한국어 문장으로 돌려준다.
   async function askAgent(url, payload) {
@@ -307,11 +353,12 @@
         <h3>${edit ? '목표 수정' : '새 목표 추가'}</h3>
         <label class="field">목표<input id="f-title" maxlength="40" value="${esc(g.title)}" placeholder="예) 제주에서 한 달 살기"></label>
         <label class="field">설명<textarea id="f-desc" rows="2" maxlength="80" placeholder="어떤 목표인지 한 줄로 적어요">${esc(g.desc)}</textarea></label>
-        <label class="field">목표 시기<input id="f-date" type="month" value="${esc(g.date || '')}"></label>
+        <div class="field">목표 시기${monthPickerHTML('f-date', g.date)}</div>
         <label class="field">예산 (원)<input id="f-budget" type="number" inputmode="numeric" min="0" max="10000000000" step="1000" value="${esc(g.budget)}" placeholder="예) 500000 (비워두면 미정)"></label>
         <div id="f-result" class="agent-result" role="alert" aria-live="polite" hidden></div>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="f-ok">${edit ? '저장' : '추가'}</button></div>`,
       (m, close) => {
+        initMonthPicker(m);
         let busy = false;
         const okBtn = $('#f-ok', m);
         const submit = async () => {
@@ -588,10 +635,11 @@
           <label class="field">카테고리<select id="cr-cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
           <label class="field">모집 인원 (나 포함)<select id="cr-max">${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n}명</option>`).join('')}</select></label>
         </div>
-        <label class="field">목표 시기<input id="cr-date" type="month"></label>
+        <div class="field">목표 시기${monthPickerHTML('cr-date', '')}</div>
         <div id="cr-result" class="agent-result" role="alert" aria-live="polite" hidden></div>
         <div class="modal__btns"><button class="btn-ghost" data-close>취소</button><button class="btn-solid" id="cr-ok">만들기</button></div>`,
       (m, close) => {
+        initMonthPicker(m);
         let busy = false;
         $('#cr-ok', m).addEventListener('click', async () => {
           if (busy) return;
