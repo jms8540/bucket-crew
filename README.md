@@ -182,7 +182,7 @@ bucket-crew/
 | --- | --- |
 | 전부 초기화 (계정·글 포함) | `localStorage.clear(); location.reload()` |
 | 내 리스트만 더미 6개로 복구 | `localStorage.removeItem('bn_goals_아이디')` |
-| 커뮤니티 글만 복구 | `localStorage.removeItem('bn_posts2')` |
+| 커뮤니티 글만 복구 | `localStorage.removeItem('bn_posts3')` |
 
 ---
 

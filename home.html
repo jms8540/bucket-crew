@@ -11,6 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body data-page="landing">
 <div class="page">
 
@@ -33,6 +34,19 @@
         <h1 class="hero__title">지금 가장 응원받는<br><span class="hl">버킷리스트부터 둘러봐요.</span></h1>
         <p class="hero__desc">인기 리스트를 구경하고, 내 MBTI에 어울리는 도전도 골라보세요.</p>
         <a class="btn-lime" href="index.html"><span>내 리스트 보기</span><span class="btn-lime__arrow">→</span></a>
+      </div>
+      <!-- 장식: 버킷리스트 티켓. 항목이 라임 형광펜으로 하나씩 지워져요 -->
+      <div class="ticket" aria-hidden="true">
+        <div class="ticket__sticker">같이 하면<br>더 쉬워요</div>
+        <p class="ticket__title">올해의 버킷</p>
+        <ul class="ticket__list">
+          <li style="--i:0"><span class="ticket__box"></span><span class="ticket__txt">제주에서 한 달 살기</span></li>
+          <li style="--i:1"><span class="ticket__box"></span><span class="ticket__txt">책 열두 권 읽기</span></li>
+          <li style="--i:2"><span class="ticket__box"></span><span class="ticket__txt">새벽 일출 보기</span></li>
+          <li style="--i:3"><span class="ticket__box"></span><span class="ticket__txt">크루와 마라톤 완주</span></li>
+        </ul>
+        <div class="ticket__tear"></div>
+        <p class="ticket__foot">버킷크루 · 탑승권</p>
       </div>
     </div>
   </section>
@@ -69,5 +83,7 @@
 </div>
 <script src="mbti.js"></script>
 <script src="app.js"></script>
+<link rel="stylesheet" href="./guide-bot.css" />
+<script src="./guide-bot.js" defer></script>
 </body>
 </html>

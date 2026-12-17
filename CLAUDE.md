@@ -13,7 +13,7 @@ User-facing copy is Korean, in the friendly `~해요` register.
 Five pages (`home.html` = landing with popular + MBTI picks, `index.html` = my list, `community.html` = community + crew recruitment, `login.html`, `admin.html`) share one `style.css` and one `app.js`. `mbti.js` (static data, home only) loads before `app.js`. `theme.js` is loaded synchronously in `<head>`; `app.js` at the end of `<body>`.
 
 - **Page dispatch**: `app.js` is a single IIFE that reads `document.body.dataset.page` (`landing` | `home` | `community` | `login` | `admin`) and calls `initLanding` / `initHome` / `initCommunity` + `initCrews` / `initLogin` / `initAdmin`. Note `data-page="home"` is **my list** (`index.html`), not `home.html`. Shared helpers (`modal`, `confirmBox`, `toast`, `dropdown`, `esc`, `load`/`save`) live at the top of the same IIFE.
-- **No backend**: all state is `localStorage`: `bn_users`, `bn_session` (just the user id), `bn_goals_<userId>`, `bn_posts2`, `bn_crews`, `bn_mbti`, `bn_theme`. Logged-out visitors see `SEED_GOALS` read-only; each new account starts from a copy of the seed. Auth is client-side demo only, so permission checks (`isMine`, `needLogin`) are not a security boundary.
+- **No backend**: all state is `localStorage`: `bn_users`, `bn_session` (just the user id), `bn_goals_<userId>`, `bn_posts3`, `bn_crews2`, `bn_mbti`, `bn_theme`. Logged-out visitors see `SEED_GOALS` read-only; each new account starts from a copy of the seed. Auth is client-side demo only, so permission checks (`isMine`, `needLogin`) are not a security boundary.
 - **Rendering**: whole lists are re-rendered with `innerHTML` template strings after every state change (`renderAll`, `renderFeed`, ...), with event delegation on the container. Cards are located afterwards by `data-id`.
 - **Theme**: `theme.js` sets `html[data-theme]` (saved choice, else system preference) and injects the toggle button into `.nav__right`. Every dark rule at the end of `style.css` is scoped `:root[data-theme="dark"] …`. Colors are CSS variables; anything hard-coded to white or a light tint needs its own dark override, and blue *text* on dark must use `--blue-ink`, not `--blue`.
 
@@ -23,7 +23,7 @@ A built-in `admin` account (not stored in `bn_users`; password only as a SHA-256
 
 ## Crews
 
-`bn_crews` holds recruitment posts (`owner`, `members[{u,nick}]`, `max` 2-6, `closed`). `readCrews`/`normCrew` clamp `max`, dedupe members and drop junk. A crew is full when `closed` or `members.length >= max` (`crewFull`). Only the host (`owner`) can close/reopen/delete; joining needs login; one user may have at most 3 open crews. Admin deletion of a user must also remove that user's crews and their membership in others (done in `initAdmin`). Seed crews have no `owner`, so no regular user can edit them.
+`bn_crews2` holds recruitment posts (`owner`, `members[{u,nick}]`, `max` 2-6, `closed`). `readCrews`/`normCrew` clamp `max`, dedupe members and drop junk. A crew is full when `closed` or `members.length >= max` (`crewFull`). Only the host (`owner`) can close/reopen/delete; joining needs login; one user may have at most 3 open crews. Admin deletion of a user must also remove that user's crews and their membership in others (done in `initAdmin`). Seed crews have no `owner`, so no regular user can edit them.
 
 ## Rules that are easy to break
 
