@@ -242,8 +242,6 @@
         if (!phoneOk || phoneOk !== $('#a-phone').value) return err('연락처 인증을 완료해 주세요.');
         if (!$('#t-policy').checked) return err('이용약관·개인정보·운영정책을 읽고 동의해 주세요.');
         if (!$('#t-age14').checked) return err('만 14세 이상이라는 항목에 체크해 주세요.');
-        const safe = await safetyCheck('nick', nick.slice(0, 12), '', [], '가입하지 않았어요');
-        if (!safe.ok) return err(safe.msg);
         const salt = uid();
         // 연락처는 인증용으로만 쓰고 저장하지 않는다 (운영정책의 최소 수집 원칙).
         all[id] = { nick, salt, hash: await hash(pw, salt), age, ay: new Date().getFullYear(), gender, news: $('#t-news').checked };
