@@ -2,8 +2,8 @@
  * - 루트의 사이트 파일(html/css/js/이미지)을 그대로 제공한다.
  * - POST /api/check-list : .claude/agents/check-list.md 에이전트를 Claude Code CLI(claude -p --agent check-list)로 실행하고,
  *   출력이 형식을 지키는지 검사한 뒤 결과를 돌려준다. 검사 실패 시 프런트는 목표를 등록하지 않는다.
- * 실행: node server.js  →  http://localhost:3000
- * 환경 변수: PORT (기본 3000), CLAUDE_BIN (기본 claude) */
+ * 실행: node server.js  →  http://127.0.0.1:4173
+ * 환경 변수: PORT (기본 4173), CLAUDE_BIN (기본 claude) */
 'use strict';
 
 const http = require('http');
@@ -12,7 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const ROOT = __dirname;
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 4173;
 const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
 const AGENT = 'check-list';
 const AGENT_FILE = path.join(ROOT, '.claude', 'agents', `${AGENT}.md`);
@@ -173,7 +173,7 @@ async function handleCheck(req, res) {
 /* ---------- 키워드 그룹 (group-tag 에이전트) ---------- */
 const TAG_AGENT = 'group-tag';
 const TAG_AGENT_FILE = path.join(ROOT, '.claude', 'agents', 'group_tag.md'); // 파일명은 group_tag.md, frontmatter name은 group-tag
-const TAGS = ['여행', '성장', '모험', '건강', '문화', '자연', '창작', '음식', '취미', '기타'];
+const TAGS = ['여행', '도전·모험', '배움·성장', '건강·운동', '취미·문화', '관계·사랑', '커리어·재정', '기타'];
 
 // 출력의 첫 줄을 그룹 이름으로 본다. '#여행'처럼 해시태그로 써도, '창작'처럼 그냥 써도 된다.
 // 단, 허용된 그룹 목록 안에 있어야 한다.
@@ -300,6 +300,6 @@ const server = http.createServer((req, res) => {
 
 // 127.0.0.1에만 열어서 외부 네트워크에서 에이전트 호출이 되지 않게 한다.
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`버킷크루 서버 실행 중: http://localhost:${PORT}`);
+  console.log(`버킷크루 서버 실행 중: http://127.0.0.1:${PORT}`);
   console.log(`검사 에이전트: ${AGENT} (${path.relative(ROOT, AGENT_FILE)}) · CLI: ${CLAUDE_BIN}`);
 });
